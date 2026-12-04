@@ -169,6 +169,7 @@ function buildIndex() {
   for (const e of D.mlb?.events || []) EVENTS.push({ ...e, sport: 'mlb', title: `${e.away.name} @ ${e.home.name}` });
   for (const t of Object.values(D.tennis || {})) for (const e of t.events) EVENTS.push({ ...e, sport: 'tennis', title: `${e.a.n} vs ${e.b.n}`, home: { name: e.a.n, rec: `Elo ${e.a.elo}` }, away: { name: e.b.n, rec: `Elo ${e.b.elo}` } });
   EVENTS.sort((a, b) => a.date.localeCompare(b.date));
+  if (B365_ON()) for (const e of EVENTS) e.markets = (e.markets || []).filter((m) => ['1', 'X', '2'].includes(m.k) || b365({ ...m, sport: e.sport, kind: 'team' }));
   EVENT_BY_ID = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
   // Rehidratar las selecciones compactadas
   D.allPicks ||= D.picks.filter((p) => EVENT_BY_ID[p.eid]);
