@@ -1,0 +1,7 @@
+# Datos generados (se regeneran con npm run update o en GitHub Actions)
+data/
+public/data.js
+public/data.js.tmp
+public/version.json
+node_modules/
+.claude/settings.local.json

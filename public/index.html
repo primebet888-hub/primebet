@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrimeBet · Analítica deportiva</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2300e38c'/><text x='16' y='23' font-size='19' font-family='Arial' font-weight='900' text-anchor='middle' fill='%23061a10'>P</text></svg>">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="logo" href="#inicio"><span class="logo-mark">P</span><span>Prime<b>Bet</b></span></a>
+    <nav id="nav">
+      <a href="#inicio">Inicio</a>
+      <a href="#proximos">Próximos</a>
+      <a href="#probabilidad">Por %</a>
+      <a href="#top" class="nav-hot">🔥 Top</a>
+      <div class="nav-dd"><button type="button">Deportes ▾</button>
+        <div class="dd-menu">
+          <a href="#futbol">⚽ Fútbol</a>
+          <a href="#nba">🏀 Baloncesto</a>
+          <a href="#nfl">🏈 F. americano</a>
+          <a href="#mlb">⚾ Béisbol</a>
+          <a href="#tenis">🎾 Tenis</a>
+        </div>
+      </div>
+      <a href="#crear">Crea tu apuesta</a>
+      <a href="#escalera" class="nav-hot">Escalera</a>
+      <a href="#metodo">Método</a>
+    </nav>
+    <span class="live" id="live"></span><button class="icon-btn" id="refreshBtn" title="Actualizar datos ahora">⟳</button>
+    <button class="menu-btn" id="menuBtn" aria-label="Menú">☰</button>
+  </div>
+</header>
+<main class="wrap" id="app"></main>
+<footer class="foot wrap">
+  <p><b>PrimeBet</b> muestra datos y probabilidades estimadas. No es una casa de apuestas ni garantiza resultados. Solo mayores de 18 años. Juega con responsabilidad: <a href="https://www.jugarbien.es" target="_blank" rel="noopener">jugarbien.es</a> · 900 200 225.</p>
+  <p class="muted" id="footData"></p>
+</footer>
+<div class="modal" id="modal" hidden><div class="modal-card"><button class="modal-x" id="modalX" aria-label="Cerrar">×</button><div id="modalBody"></div></div></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

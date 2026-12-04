@@ -1,0 +1,13 @@
+{
+  "name": "primebet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PrimeBet — analítica deportiva y probabilidades",
+  "scripts": {
+    "collect": "node scripts/collect.mjs",
+    "model": "node scripts/model.mjs",
+    "update": "node scripts/collect.mjs && node scripts/model.mjs",
+    "start": "node scripts/serve.mjs"
+  }
+}

@@ -1,0 +1,49 @@
+# Descarga datos nuevos, recalcula probabilidades y publica la web en GitHub Pages.
+name: Actualizar y publicar PrimeBet
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'   # cada 30 minutos (GitHub puede retrasarlo unos minutos)
+  workflow_dispatch:         # botón "Run workflow" para lanzarlo a mano
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Caché de las descargas: los partidos terminados no se vuelven a pedir
+      - uses: actions/cache@v4
+        with:
+          path: data/cache
+          key: primebet-cache-${{ github.run_id }}
+          restore-keys: primebet-cache-
+      - run: node scripts/collect.mjs
+      - run: node scripts/model.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
