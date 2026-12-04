@@ -341,3 +341,11 @@ nav a,.chip,.btn,.more,.add{transition:background .15s,color .15s,border-color .
   .nav-dd>button{display:none}
   .dd-menu{display:flex;position:static;border:0;box-shadow:none;background:none;padding:0;min-width:0}
 }
+/* La escalera de Yirenkyi: su foto de fondo, a un lado y muy suave */
+.yk-bg{position:fixed;right:-2vw;bottom:0;height:88vh;max-height:900px;width:auto;opacity:.2;z-index:-1;pointer-events:none;user-select:none;
+  -webkit-mask-image:linear-gradient(to top,transparent 0,#000 22%),linear-gradient(to right,transparent 0,#000 30%);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to top,transparent 0,#000 22%),linear-gradient(to right,transparent 0,#000 30%);mask-composite:intersect;
+  filter:saturate(1.1) drop-shadow(0 0 40px rgba(255,60,60,.25))}
+@media (max-width:900px){ .yk-bg{height:62vh;right:-18vw;opacity:.11} }
+/* en la escalera, las tarjetas dejan ver un poco la foto */
+.yk-bg~.card,.yk-bg~* .card,.yk-bg~* .risk-b,.yk-bg~.lad-easy,.yk-bg~* .lad-easy{background:linear-gradient(180deg,rgba(22,28,39,.78),rgba(17,22,31,.72))!important}

@@ -917,41 +917,64 @@ function viewTop() {
 }
 
 // ================= MEJORES CUOTAS =================
-// Franjas de cuota de bet365: 1,10–1,19 · 1,20–1,29 · … · 1,90–1,99 · 2,00–2,09. En cada una, las más probables.
+// Franjas de cuota de bet365: 1,10–1,19 · 1,20–1,29 · … · 1,90–1,99 · 2,00–2,09.
+// Solo entran las que "rentan" y salen mezcladas (de todo un poco), no ordenadas por probabilidad.
 const ODD_BANDS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
 const bandName = (b) => `${(b / 10).toFixed(2).replace('.', ',')}–${(b / 10 + 0.09).toFixed(2).replace('.', ',')}`;
+// ¿Renta? La cuota pide acertar 1/cuota de las veces. Renta si la casa paga más de lo que dicen los datos,
+// o si en sus últimos partidos la ha cumplido claramente más a menudo de lo que pide la cuota.
+const rinde = (p) => {
+  const o = legOdds(p), be = 1 / o;
+  if (p.odds && p.p * p.odds >= 1.01) return { t: 'valor', why: `La casa paga <b>${f2(p.odds)}</b> y nuestros datos le dan un <b>${pc(p.p)}</b>: paga más de lo que debería (+${pc(p.p * p.odds - 1, 1)}).` };
+  if (p.edge != null && p.edge >= 0.03) return { t: 'valor', why: `Probabilidad ${pc(p.p)} frente a lo que pide la cuota (${pc(be)}).` };
+  const h = histRate(p.hist);
+  if (h && h.n >= 8 && h.r >= Math.min(1, be + 0.05) && p.p >= be - 0.12) return { t: 'hist', why: `Cumplió <b>${p.hist}</b> en sus últimos partidos y la cuota solo pide acertar el <b>${pc(be)}</b>.` };
+  return null;
+};
+const rng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+// Mezcla con variedad: baraja y reparte por turnos entre deportes y tipos de mercado, sin repetir partido
+const mixPicks = (list, seed) => {
+  const r = rng(seed); const sh = list.map((p) => [r(), p]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const groups = new Map(); for (const p of sh) { const k = p.sport + '|' + (p.cat || p.kind); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+  const gs = [...groups.values()].sort(() => r() - 0.5); const out = [], ev = new Set();
+  while (gs.some((g) => g.length)) for (const g of gs) { while (g.length) { const p = g.shift(); if (ev.has(p.eid)) continue; ev.add(p.eid); out.push(p); break; } }
+  return out;
+};
 function viewOdds() {
-  const st = { b: 'all', sport: 'all', hours: 72, ...store.get('oddF', {}) };
+  const st = { b: 'all', sport: 'all', hours: 72, seed: Date.now() % 1e6, ...store.get('oddF', {}) };
   const render = () => {
     const now = NOW();
-    const seen = new Set();
-    const base = upcomingPicks().filter((p) => (st.sport === 'all' || p.sport === st.sport) && new Date(p.date) > now + 5 * 60e3 && new Date(p.date) < now + st.hours * 3600e3)
-      .sort((a, b) => b.p - a.p || b.p * legOdds(b) - a.p * legOdds(a))
-      .filter((p) => { const k = p.eid + '|' + p.who + '|' + (p.cat || '') + '|' + Math.floor(legOdds(p) * 10); return seen.has(k) ? false : seen.add(k); }); // sin repetir la misma línea del mismo jugador
     const byBand = Object.fromEntries(ODD_BANDS.map((b) => [b, []]));
-    for (const p of base) { const b = Math.floor(Math.round(legOdds(p) * 100) / 10); if (byBand[b]) byBand[b].push(p); }
+    for (const p of upcomingPicks()) {
+      if ((st.sport !== 'all' && p.sport !== st.sport) || new Date(p.date) <= now + 5 * 60e3 || new Date(p.date) >= now + st.hours * 3600e3) continue;
+      const b = Math.floor(Math.round(legOdds(p) * 100) / 10); if (!byBand[b]) continue;
+      const w = rinde(p); if (w) byBand[b].push({ ...p, why: w.why, wt: w.t });
+    }
+    for (const b of ODD_BANDS) byBand[b] = mixPicks(byBand[b], st.seed + b);
     app.innerHTML = `<section class="hero"><div><span class="badge gold">Cuotas de bet365</span><h1 style="margin-top:12px">💎 Mejores cuotas</h1>
-      <p>Elige la cuota que quieres y te enseñamos las selecciones <b>más probables</b> que pagan eso. Por ejemplo, en <b>1,10</b> salen las que pagan entre 1,10 y 1,19, ordenadas de más a menos probable.</p></div></section>
+      <p>Elige la cuota y te enseñamos <b>selecciones que rentan</b>, mezcladas de todo un poco: distintos deportes, mercados y partidos. En <b>1,10</b> salen las que pagan entre 1,10 y 1,19, y así con cada franja.</p></div>
+      <button class="btn" id="oshuf">🔀 Mezclar otra vez</button></section>
       ${tabs([['all', 'Resumen'], ...ODD_BANDS.map((b) => [String(b), (b / 10).toFixed(2).replace('.', ',')])], st.b, 'ob')}
       <div class="filters">${['all', ...SPORTS].map((s) => `<button class="chip ${st.sport === s ? 'on' : ''}" data-os="${s}">${s === 'all' ? 'Todo' : SPORT[s].ic + ' ' + SPORT[s].n}</button>`).join('')}
         <span style="width:8px"></span>${[[24, '24 h'], [72, '3 días'], [168, '7 días']].map(([h, n]) => `<button class="chip ${st.hours === h ? 'on' : ''}" data-oh="${h}">${n}</button>`).join('')}</div>
       <div id="obody"></div>
-      <p class="muted small" style="margin-top:14px">Las cuotas con "≈" son estimaciones de lo que paga bet365. Antes de apostar, comprueba en bet365 que la cuota sigue en esa franja.</p>`;
+      <p class="muted small" style="margin-top:14px"><b>Qué es "renta":</b> una cuota de 1,50 pide acertar 2 de cada 3 veces (67 %). Solo enseñamos selecciones en las que la casa paga más de lo que dicen nuestros datos, o que en sus últimos 8–10 partidos se cumplieron claramente más a menudo de lo que pide su cuota. Las cuotas con "≈" son estimaciones: comprueba en bet365 que la cuota sigue en esa franja.</p>`;
     const save = () => store.set('oddF', st);
     bindTabs('ob', (v) => { st.b = v; save(); render(); });
     bindTabs('os', (v) => { st.sport = v; save(); render(); });
     bindTabs('oh', (v) => { st.hours = +v; save(); render(); });
+    $('#oshuf').onclick = () => { st.seed = (st.seed * 7 + 13) % 1e6 + 1; save(); render(); };
+    const card = (p) => `<div class="top-card">${pickCard(p)}<div class="why">${p.wt === 'valor' ? '💰' : '📈'} ${p.why}</div></div>`;
     const body = $('#obody');
     if (st.b === 'all') {
-      // Resumen: las 3 más probables de cada franja
-      body.innerHTML = ODD_BANDS.map((b) => `<section class="sec"><div class="sec-h"><div><h2>Cuota ${bandName(b)}</h2><div class="muted small">${byBand[b].length.toLocaleString('es-ES')} selecciones · la mejor acierta el ${byBand[b][0] ? pc(byBand[b][0].p) : '—'}</div></div>${byBand[b].length > 3 ? `<button class="btn-ghost" style="width:auto;margin:0" data-go="${b}">Ver todas →</button>` : ''}</div>
-        <div class="picks">${byBand[b].slice(0, 3).map(pickCard).join('') || '<div class="empty">Nada en esta franja.</div>'}</div></section>`).join('');
+      body.innerHTML = ODD_BANDS.map((b) => `<section class="sec"><div class="sec-h"><div><h2>Cuota ${bandName(b)}</h2><div class="muted small">${byBand[b].length.toLocaleString('es-ES')} selecciones que rentan</div></div>${byBand[b].length > 3 ? `<button class="btn-ghost" style="width:auto;margin:0" data-go="${b}">Ver todas →</button>` : ''}</div>
+        <div class="picks">${byBand[b].slice(0, 3).map(card).join('') || '<div class="empty">Ninguna renta en esta franja ahora mismo.</div>'}</div></section>`).join('');
       body.querySelectorAll('[data-go]').forEach((x) => x.onclick = () => { st.b = x.dataset.go; save(); render(); scrollTo(0, 0); });
       body.querySelectorAll('.picks').forEach(bindPickClicks);
     } else {
       const list = byBand[+st.b] || []; let shown = 30;
       const draw = () => {
-        body.innerHTML = `<h3 class="cat-h">Cuota ${bandName(+st.b)} · de más a menos probable (${list.length.toLocaleString('es-ES')})</h3><div class="picks">${list.slice(0, shown).map(pickCard).join('') || '<div class="empty">Nada en esta franja con estos filtros.</div>'}</div>${list.length > shown ? '<button class="more" id="omore">Ver más</button>' : ''}`;
+        body.innerHTML = `<h3 class="cat-h">Cuota ${bandName(+st.b)} · ${list.length.toLocaleString('es-ES')} que rentan, mezcladas</h3><div class="picks">${list.slice(0, shown).map(card).join('') || '<div class="empty">Ninguna renta en esta franja con estos filtros.</div>'}</div>${list.length > shown ? '<button class="more" id="omore">Ver más</button>' : ''}`;
         const m = $('#omore'); if (m) m.onclick = () => { shown += 30; draw(); };
         bindPickClicks(body.querySelector('.picks'));
       };
@@ -1082,7 +1105,7 @@ function viewLadder() {
   let opt = 0;
   const C = () => ({ start: cfg.start, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
   const DAYS = [[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, '1 semana'], [14, '2 semanas']];
-  app.innerHTML = `<section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 La escalera de Yirenkyi</h1>
+  app.innerHTML = `<img class="yk-bg" src="img/yirenkyi.png" alt="" aria-hidden="true"><section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 La escalera de <span class="grad">Yirenkyi</span></h1>
     <p>La idea es simple: en cada paso apuestas la cantidad justa para subir al siguiente escalón y guardas el resto. Así vas subiendo, paso a paso, hasta llegar <b>exactamente a tu objetivo</b>. Si fallas un paso, la escalera se acaba, pero conservas lo que tenías guardado.</p></div></section>
     <div class="card lad-easy">
       <div class="q"><span class="qn">1</span><div><b>¿Con cuánto empiezas?</b><div class="money"><input type="number" id="lStart" min="1" step="1" value="${cfg.start}"> €</div></div></div>
