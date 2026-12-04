@@ -831,7 +831,8 @@ function viewTop() {
 function viewBuilder() {
   const qs = new URLSearchParams(location.hash.split('?')[1] || '');
   if (qs.get('b')) { const keys = qs.get('b').split('~').filter((k) => PICK_BY_KEY[k]); if (keys.length) { SLIP = keys.map((k) => ({ k })); store.set('slip', SLIP); } history.replaceState(null, '', '#crear'); }
-  const st = store.get('bF', { q: '', sport: 'all', stake: 10 });
+  const DEF_F = { omin: '', omax: '', pmin: 0, when: 'all', kind: 'all', cat: 'all', league: 'all', hist: 0, value: false, sort: 'date' };
+  const st = { q: '', sport: 'all', stake: 10, ...DEF_F, ...store.get('bF', {}) };
   let shown = 40;
   app.innerHTML = `<section class="hero"><div><span class="badge">Tu boleto</span><h1 style="margin-top:12px">🧾 Crea tu apuesta</h1>
     <p>Busca y añade las selecciones que quieras (o pulsa <b>+</b> en cualquier tarjeta de la web). Te calculamos al momento la probabilidad real de acertarla, la cuota y lo que cobrarías.</p></div></section>
@@ -839,17 +840,54 @@ function viewBuilder() {
       <div class="b-left">
         <div class="filters"><input type="text" class="search" id="bq" placeholder="Busca un jugador, equipo o mercado: Mbappé, córners, Mahomes…" value="${esc(st.q)}">
           ${['all', ...SPORTS].map((s) => `<button class="chip ${st.sport === s ? 'on' : ''}" data-bs="${s}">${s === 'all' ? 'Todo' : SPORT[s].ic}</button>`).join('')}</div>
+        <div class="bf card">
+          <div class="fld"><label>Cuota mínima</label><input type="number" id="fOmin" step="0.05" min="1" placeholder="1,00" value="${st.omin}"></div>
+          <div class="fld"><label>Cuota máxima</label><input type="number" id="fOmax" step="0.05" min="1" placeholder="sin límite" value="${st.omax}"></div>
+          <div class="fld"><label>Probabilidad mínima</label><select id="fPmin">${[0, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95].map((x) => `<option value="${x}" ${+st.pmin === x ? 'selected' : ''}>${x ? pc(x) : 'Cualquiera'}</option>`).join('')}</select></div>
+          <div class="fld"><label>Cuándo</label><select id="fWhen">${[['all', 'Cualquier día'], ['today', 'Hoy'], ['24', 'Próximas 24 h'], ['72', 'Próximos 3 días'], ['168', 'Esta semana']].map(([k, n]) => `<option value="${k}" ${st.when === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="fld"><label>Tipo</label><select id="fKind">${[['all', 'Todo'], ['player', 'Jugadores'], ['team', 'Partido / equipos']].map(([k, n]) => `<option value="${k}" ${st.kind === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="fld"><label>Mercado</label><select id="fCat"></select></div>
+          <div class="fld"><label>Competición</label><select id="fLeague"></select></div>
+          <div class="fld"><label>Historial (últimos 10)</label><select id="fHist">${[[0, 'Cualquiera'], [0.7, '7 de 10 o más'], [0.8, '8 de 10 o más'], [0.9, '9 de 10 o más'], [1, '10 de 10']].map(([k, n]) => `<option value="${k}" ${+st.hist === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="fld"><label>Ordenar por</label><select id="fSort">${[['date', 'Fecha'], ['p', 'Probabilidad'], ['odds', 'Cuota (mayor)'], ['oddsAsc', 'Cuota (menor)'], ['ev', 'Valor esperado']].map(([k, n]) => `<option value="${k}" ${st.sort === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <label class="bf-chk"><input type="checkbox" id="fValue" ${st.value ? 'checked' : ''}> Solo con valor frente a la casa</label>
+          <div class="bf-foot"><span class="muted small" id="fCount"></span><button class="btn-ghost" id="fReset" type="button">Quitar filtros</button></div>
+        </div>
         <div id="bres" class="b-res"></div>
       </div>
       <aside class="b-slip card" id="slip"></aside>
     </div>`;
+  // Opciones de Mercado y Competición según el deporte elegido
+  const fillSelects = () => {
+    const base = upcomingPicks().filter((p) => st.sport === 'all' || p.sport === st.sport);
+    const cats = [...new Set(base.filter((p) => st.kind === 'all' || p.kind === st.kind).map((p) => p.cat).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es'));
+    const lgs = [...new Set(base.map((p) => p.league).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es'));
+    if (!cats.includes(st.cat)) st.cat = 'all'; if (!lgs.includes(st.league)) st.league = 'all';
+    $('#fCat').innerHTML = `<option value="all">Todos</option>` + cats.map((c) => `<option ${c === st.cat ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    $('#fLeague').innerHTML = `<option value="all">Todas</option>` + lgs.map((c) => `<option ${c === st.league ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  };
   const results = () => {
     const q = st.q.toLowerCase().trim();
-    const list = upcomingPicks().filter((p) => new Date(p.date) > NOW() + 5 * 60e3 && (st.sport === 'all' || p.sport === st.sport) &&
-      (!q || q.split(/\s+/).every((w) => (p.who + ' ' + p.match + ' ' + (p.team || '') + ' ' + p.lab + ' ' + (p.cat || '')).toLowerCase().includes(w))))
-      .sort((a, b) => (q ? 0 : a.date.localeCompare(b.date)) || b.p - a.p);
+    const now = NOW(), omin = +st.omin || 0, omax = +st.omax || Infinity;
+    const endToday = new Date(); endToday.setHours(23, 59, 59, 999);
+    const until = st.when === 'all' ? Infinity : st.when === 'today' ? endToday.getTime() : now + +st.when * 3600e3;
+    const list = upcomingPicks().filter((p) => {
+      const t = new Date(p.date).getTime(); if (t <= now + 5 * 60e3 || t > until) return false;
+      if (st.sport !== 'all' && p.sport !== st.sport) return false;
+      if (st.kind !== 'all' && p.kind !== st.kind) return false;
+      if (st.cat !== 'all' && p.cat !== st.cat) return false;
+      if (st.league !== 'all' && p.league !== st.league) return false;
+      if (p.p < +st.pmin) return false;
+      const o = legOdds(p); if (o < omin || o > omax) return false;
+      if (+st.hist) { const h = histRate(p.hist); if (!h || h.r < +st.hist - 1e-9) return false; }
+      if (st.value && !(p.p * o > 1)) return false;
+      return !q || q.split(/\s+/).every((w) => (p.who + ' ' + p.match + ' ' + (p.team || '') + ' ' + p.lab + ' ' + (p.cat || '')).toLowerCase().includes(w));
+    });
+    const S = { date: (a, b) => a.date.localeCompare(b.date) || b.p - a.p, p: (a, b) => b.p - a.p, odds: (a, b) => legOdds(b) - legOdds(a), oddsAsc: (a, b) => legOdds(a) - legOdds(b), ev: (a, b) => b.p * legOdds(b) - a.p * legOdds(a) };
+    list.sort(S[st.sort] || S.date);
+    $('#fCount').textContent = `${list.length.toLocaleString('es-ES')} selecciones`;
     $('#bres').innerHTML = list.slice(0, shown).map((p) => `<div class="b-row"><div style="min-width:0"><b>${SPORT[p.sport].ic} ${esc(p.who === 'Partido' ? p.match : p.who)}</b> — ${esc(p.lab)}<div class="muted small">${esc(p.who === 'Partido' ? p.league : p.match)} · ${when(p.date)}${p.hist ? ' · ' + p.hist : ''}</div>${b365Line(p)}</div>
-      <span class="b-p" style="color:${pColor(p.p)}">${pc(p.p)}</span><button class="add ${inSlip(pickKey(p)) ? 'on' : ''}" data-add="${esc(pickKey(p))}">${inSlip(pickKey(p)) ? '✓' : '+'}</button></div>`).join('') +
+      <span class="b-o" title="${p.odds ? 'Cuota real de la casa' : 'Cuota estimada'}">${p.odds ? '' : '≈'}${f2(legOdds(p))}</span><span class="b-p" style="color:${pColor(p.p)}">${pc(p.p)}</span><button class="add ${inSlip(pickKey(p)) ? 'on' : ''}" data-add="${esc(pickKey(p))}">${inSlip(pickKey(p)) ? '✓' : '+'}</button></div>`).join('') +
       (list.length > shown ? `<button class="more" id="bmore">Ver más (${list.length - shown})</button>` : '') + (!list.length ? '<div class="empty">Sin resultados.</div>' : '');
     const m = $('#bmore'); if (m) m.onclick = () => { shown += 40; results(); };
     store.set('bF', st);
@@ -888,7 +926,11 @@ function viewBuilder() {
     };
   };
   $('#bq').oninput = (e) => { st.q = e.target.value; shown = 40; results(); };
-  app.querySelectorAll('[data-bs]').forEach((b) => b.onclick = () => { st.sport = b.dataset.bs; app.querySelectorAll('[data-bs]').forEach((x) => x.classList.toggle('on', x === b)); shown = 40; results(); });
+  app.querySelectorAll('[data-bs]').forEach((b) => b.onclick = () => { st.sport = b.dataset.bs; app.querySelectorAll('[data-bs]').forEach((x) => x.classList.toggle('on', x === b)); shown = 40; fillSelects(); results(); });
+  const bindF = (id, key, fn = (v) => v) => { $(id).onchange = (e) => { st[key] = fn(e.target.type === 'checkbox' ? e.target.checked : e.target.value); shown = 40; if (key === 'kind') fillSelects(); results(); }; };
+  bindF('#fOmin', 'omin'); bindF('#fOmax', 'omax'); bindF('#fPmin', 'pmin', Number); bindF('#fWhen', 'when'); bindF('#fKind', 'kind'); bindF('#fCat', 'cat'); bindF('#fLeague', 'league'); bindF('#fHist', 'hist', Number); bindF('#fSort', 'sort'); bindF('#fValue', 'value');
+  $('#fReset').onclick = () => { Object.assign(st, DEF_F); store.set('bF', st); viewBuilder(); };
+  fillSelects();
   $('#bres').addEventListener('click', (e) => { const a = e.target.closest('[data-add]'); if (!a) return; toggleSlip(a.dataset.add); results(); slip(); });
   results(); slip();
 }
