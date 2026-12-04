@@ -397,7 +397,7 @@ const NFL_PROPS = [
   ['ryd', 'yardas de carrera', 'Carrera', 'yd', 'rydA'], ['ratt', 'acarreos', 'Carrera', 'num', 'rydA'], ['rlong', 'yardas en su carrera más larga', 'Carrera', 'yd', null],
   ['reyd', 'yardas de recepción', 'Recepción', 'yd', 'pydA'], ['rec', 'recepciones', 'Recepción', 'num', 'pydA'], ['relong', 'yardas en su recepción más larga', 'Recepción', 'yd', null],
   ['rry', 'yardas de carrera + recepción', 'Carrera + recepción', 'yd', 'ydsA'], ['td', 'touchdowns (anota en cualquier momento)', 'Touchdown', 'cnt', 'ptsA'],
-  ['tkl', 'placajes', 'Defensa', 'num', null], ['dsk', 'sacks', 'Defensa', 'cnt', 'skdA'],
+  ['tkl', 'placajes totales (con asistidos)', 'Defensa', 'num', null], ['solo', 'placajes en solitario', 'Defensa', 'num', null], ['dsk', 'sacks', 'Defensa', 'cnt', 'skdA'],
   ['kpts', 'puntos del pateador', 'Pateador', 'num', 'ptsA'], ['fgm', 'field goals anotados', 'Pateador', 'cnt', null],
 ];
 function nflModel(N) {
@@ -414,7 +414,7 @@ function nflModel(N) {
       const P = (players[p.id] ||= { id: p.id, n: p.n, t: p.t, log: [], roles: {} }); P.t = p.t;
       for (const r of p.roles) P.roles[r] = (P.roles[r] || 0) + 1;
       const x = { gid: g.id, d: g.date, opp: opp.abbr, oppId: opp.id, home: isHome ? 1 : 0 };
-      for (const k of ['cmp', 'patt', 'pyd', 'ptd', 'int', 'ratt', 'ryd', 'rtd', 'rlong', 'rec', 'reyd', 'retd', 'relong', 'tgt', 'tkl', 'dsk', 'pd', 'fgm', 'fga', 'kpts']) x[k] = p[k] || 0;
+      for (const k of ['cmp', 'patt', 'pyd', 'ptd', 'int', 'ratt', 'ryd', 'rtd', 'rlong', 'rec', 'reyd', 'retd', 'relong', 'tgt', 'tkl', 'solo', 'dsk', 'pd', 'fgm', 'fga', 'kpts']) x[k] = p[k] || 0;
       x.rry = x.ryd + x.reyd; x.td = x.rtd + x.retd;
       P.log.push(x);
     }
