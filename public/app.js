@@ -137,7 +137,7 @@ const B365_RULES = [
   ['mlb', 'team', /^Carreras por equipo/, 'Equipos › Total de carreras del equipo'],
   // ---- Tenis ----
   ['tennis', 'team', /^Ganador/, 'Partido › Ganador del partido'],
-  ['tennis', 'team', /gana al menos un set/, 'Sets › Hándicap de sets (+1,5)'],
+  ['tennis', 'team', /gana al menos un set/, null], // bet365 no lo ofrece
   ['tennis', 'team', /Se juegan 3 sets/, 'Sets › Total de sets Más de 2,5'],
   ['tennis', 'team', /^(Sets|Resultado en sets)/, 'Sets › Resultado exacto en sets'],
   ['tennis', 'team', /^Total juegos/, 'Juegos › Total de juegos'],
@@ -384,7 +384,7 @@ function viewHome() {
   </div></section>
   <div class="tiles">
     <a class="tile t-top" href="#top"><span class="ti">🔥</span><b>Apuestas top</b><span>Las fijas del día: alta probabilidad e historial casi perfecto.</span><i>Ver las top →</i></a>
-    <a class="tile t-odd" href="#cuotas"><span class="ti">💎</span><b>Mejores cuotas</b><span>Elige la cuota (1,10, 1,20… 2,00) y mira las más probables.</span><i>Elegir cuota →</i></a>
+    <a class="tile t-odd" href="#cuotas"><span class="ti">💎</span><b>Mejores cuotas</b><span>Elige la cuota (1,10, 1,20… 2,00) y mira las que rentan.</span><i>Elegir cuota →</i></a>
     <a class="tile t-lad" href="#escalera"><span class="ti">🪜</span><b>La escalera de Yirenkyi</b><span>De poco dinero a tu objetivo, paso a paso.</span><i>Montar escalera →</i></a>
     <a class="tile t-bld" href="#crear"><span class="ti">🧾</span><b>Crea tu apuesta</b><span>Busca, filtra y arma tu combinada con su probabilidad.</span><i>Crear apuesta →</i></a>
   </div>
