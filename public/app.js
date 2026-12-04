@@ -738,6 +738,17 @@ function planLadder(cfg, overrides, exclude = new Set()) {
           }
         }
       }
+      if (!best && cfg.greedy) {
+        const legs = []; let po = 1, pp = 1;
+        // orden: la que más cuota aporta por cada punto de probabilidad que se pierde
+        const eff = (x) => Math.log(x.o) / -Math.log(Math.min(x.p, 0.999));
+        for (const p of pool.filter((x) => !used.has(pickKey(x)) && new Date(x.date) >= t && new Date(x.date) <= t + hours * 3600e3).sort((x, y) => eff(y) - eff(x))) {
+          if (legs.some((l) => l.eid === p.eid)) continue;
+          legs.push(p); po *= p.o; pp *= p.p;
+          if (po >= need) { best = { legs, p: pp, o: po }; break; }
+          if (legs.length >= 15) break;
+        }
+      }
       if (best) break;
     }
     if (!best) { steps.push({ fail: true, bank, need }); break; }
@@ -1004,7 +1015,20 @@ function viewLadder() {
   app.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { const s = b.dataset.sp; cfg.sports = cfg.sports.includes(s) ? cfg.sports.filter((x) => x !== s) : [...cfg.sports, s]; b.classList.toggle('on'); save(); });
 
   function compute() {
-    const c = C();
+    let c = C(); let autoNote = '';
+    if (planLadder(c, overrides).failed) {
+      let auto = null;
+      for (const m of [1.5, 2, 3, 5, 10, 20, 50]) {
+        const cc = { ...c, mult: m, legs: Math.max(c.legs, 3), minP: Math.min(c.minP, 0.6), greedy: true };
+        const pl = planLadder(cc, overrides); if (!pl.ok.length || pl.failed) continue;
+        const sc = pl.pAll * Math.min(1, pl.finalBank / cfg.target);
+        if (!auto || sc > auto.sc) auto = { cc, sc, m };
+      }
+      if (auto) {
+        c = auto.cc;
+        autoNote = `<div class="warn" style="margin:14px 0">Con el riesgo elegido no llegas a <b>${cfg.target} €</b> en esos días: no hay partidos suficientes para encadenar tantos pasos. Abajo tienes <b>el plan más probable que sí llega</b>, con pasos más grandes (combinadas más largas). Si quieres más seguridad, elige más días.</div>`;
+      }
+    }
     const rp = Object.fromEntries(Object.keys(RISK).map((k) => [k, planLadder({ ...c, ...RISK[k] }, overrides)]));
     const okK = Object.keys(rp).filter((k) => rp[k].ok.length && !rp[k].failed);
     const score = (k) => rp[k].pAll * Math.min(1, rp[k].finalBank / cfg.target); // probabilidad × lo cerca que deja del objetivo
@@ -1030,7 +1054,7 @@ function viewLadder() {
         <div class="stairs">${steps.map((s, i) => `<div class="stair" style="height:${18 + ((i + 1) / steps.length) * 82}%" title="Paso ${i + 1}"><span>${s.ret.toFixed(0)}€</span></div>`).join('')}</div>
       </div>
       <div class="tabs" style="margin-top:14px">${plans.map((p, i) => `<button class="chip ${i === opt ? 'on' : ''}" data-opt="${i}">Plan ${String.fromCharCode(65 + i)} · ${pc(p.pAll, 0)}</button>`).join('')}<span class="muted small" style="align-self:center">3 planes distintos, sin repetir selecciones</span></div>
-      <div class="howto"><b>Qué tienes que hacer:</b> son <b>${steps.length} pasos</b>. Empieza <b>${when(first.legs[0].date).toLowerCase()}</b> apostando <b>${first.stake.toFixed(2)} €</b> al paso 1. En cada paso apuesta solo lo que te indica y guarda el resto. Marca cada paso como ganado para no perderte.</div>
+      ${autoNote}<div class="howto"><b>Qué tienes que hacer:</b> son <b>${steps.length} paso${steps.length > 1 ? 's' : ''}</b>. Empieza <b>${when(first.legs[0].date).toLowerCase()}</b> apostando <b>${first.stake.toFixed(2)} €</b> al paso 1. En cada paso apuesta solo lo que te indica y guarda el resto. Marca cada paso como ganado para no perderte.</div>
       ${pl.failed ? '<div class="warn" style="margin:12px 0">En los días elegidos no hay partidos suficientes para llegar a tu objetivo. Elige más días o un riesgo más alto.</div>' : ''}
       <div class="steps">${steps.map((s, i) => { const isDone = !!done[doneKey(s)]; return `
         <div class="step ${isDone ? 'done' : ''}"><div class="step-n">${isDone ? '✓' : i + 1}</div>
@@ -1040,7 +1064,7 @@ function viewLadder() {
               <label class="muted small" style="display:flex;align-items:center;gap:6px;white-space:nowrap" title="Escribe la cuota de tu casa">${l.real ? 'cuota' : 'cuota aprox.'}<input type="number" step="0.01" min="1.01" value="${f2(l.o)}" data-key="${esc(pickKey(l))}"></label></div>`).join('')}</div>
             <label class="done-l"><input type="checkbox" data-done="${esc(doneKey(s))}" ${isDone ? 'checked' : ''}> Ya lo he ganado</label></div>
         </div>`; }).join('')}
-        <div class="step goal"><div class="step-n">🏁</div><div><div class="step-t">${pl.failed ? 'Final' : '¡Objetivo!'} Terminas con <b style="color:var(--acc)">${pl.finalBank.toFixed(2)} €</b>${pl.approx ? ` <span class="muted small">(tu objetivo: ${cfg.target} €)</span>` : ''}</div><div class="muted small">Si fallas cualquier paso, pierdes lo que apostaste en ese paso.</div></div></div>
+        <div class="step goal"><div class="step-n">🏁</div><div><div class="step-t">${pl.failed ? 'Hasta aquí:' : '¡Objetivo!'} terminas con <b style="color:var(--acc)">${pl.finalBank.toFixed(2)} €</b>${pl.approx ? ` <span class="muted small">(tu objetivo: ${cfg.target} €)</span>` : ''}</div><div class="muted small">Si fallas cualquier paso, pierdes lo que apostaste en ese paso.</div></div></div>
       </div>
       <p class="muted small" style="margin-top:12px">Las cuotas "aprox." son estimaciones de lo que paga bet365. Si bet365 te paga otra, escríbela y el plan se recalcula.</p>`;
     $('#lout').querySelectorAll('[data-opt]').forEach((b) => b.onclick = () => { opt = +b.dataset.opt; compute(); });
