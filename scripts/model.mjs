@@ -400,6 +400,16 @@ const NFL_PROPS = [
   ['tkl', 'placajes totales (con asistidos)', 'Defensa', 'num', null], ['solo', 'placajes en solitario', 'Defensa', 'num', null], ['dsk', 'sacks', 'Defensa', 'cnt', 'skdA'],
   ['kpts', 'puntos del pateador', 'Pateador', 'num', 'ptsA'], ['fgm', 'field goals anotados', 'Pateador', 'cnt', null],
 ];
+// Líneas que bet365 suele ofrecer en cada mercado de jugador NFL (hitos y líneas alternativas).
+// Así no salen apuestas como "5+ yardas de recepción" que la casa no deja hacer.
+const YD_RUSHREC = [20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150];
+const NFL_B365_LINES = {
+  pyd: [150, 175, 200, 225, 250, 275, 300, 325, 350], ptd: [1, 2, 3, 4], cmp: [15, 18, 20, 22, 25, 28, 30], patt: [25, 28, 30, 32, 35, 38, 40], int: [1, 2],
+  ryd: YD_RUSHREC, ratt: [8, 10, 12, 15, 18, 20, 22, 25], rlong: [10, 15, 20, 25, 30],
+  reyd: YD_RUSHREC, rec: [2, 3, 4, 5, 6, 7, 8, 9, 10], relong: [10, 15, 20, 25, 30, 40],
+  rry: [40, 50, 60, 70, 80, 90, 100, 125, 150], td: [1, 2],
+  tkl: [3, 4, 5, 6, 7, 8, 9, 10], solo: [2, 3, 4, 5, 6, 7], dsk: [1, 2], kpts: [4, 5, 6, 7, 8, 9, 10], fgm: [1, 2, 3],
+};
 function nflModel(N) {
   const teams = {}; const players = {};
   const T = (t) => (teams[t.id] ||= { id: t.id, abbr: t.abbr, name: t.name, logo: t.logo, games: [] });
@@ -499,10 +509,7 @@ function nflModel(N) {
           const f = oppF(oppT.id, oppKey) * (q.has(P.id) ? 0.9 : 1);
           const mu = wmean(vals, 0.88) * f; const v = variance(vals) * f * f;
           if (mu <= 0.05) continue;
-          let lines;
-          if (type === 'yd') { const step = mu > 150 ? 25 : mu > 60 ? 10 : 5; lines = []; for (let x = step; x <= mu * 1.4; x += step) lines.push(x); }
-          else if (type === 'num') lines = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20, 22, 25, 28, 30, 35, 40].filter((x) => x <= mu * 1.5 + 1))];
-          else lines = [1, 2, 3];
+          const lines = (NFL_B365_LINES[key] || [1, 2, 3]).filter((x) => x <= mu * 1.6 + 1);
           for (const k of lines) {
             const pModel = type === 'cnt' ? countGE(k, mu, Math.max(v, mu)) : normGE(k, mu, Math.max(Math.sqrt(v), Math.sqrt(mu) * 1.2, type === 'yd' ? 8 : 1));
             const p = blend(pModel, hitRate(vals, k), vals.length, 0.4, 8);
