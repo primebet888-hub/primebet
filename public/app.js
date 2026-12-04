@@ -709,62 +709,105 @@ function viewTennis() {
 // ================= ESCALERA =================
 const MULTS = [1.2, 1.25, 1.35, 1.5, 2, 2.5, 3];
 function planLadder(cfg, overrides, exclude = new Set()) {
-  const now = NOW();
-  // Horizonte: hasta el final del último día elegido (1 = solo hoy)
+  const now = NOW(), H = 3600e3, GAP = 2.5 * H;
+  // Horizonte: hasta el final del último día elegido (1 = solo hoy). Dentro de ese periodo los pasos pueden caer en cualquier día.
   const endD = new Date(); endD.setHours(23, 59, 59, 999); endD.setDate(endD.getDate() + (cfg.days || 30) - 1);
   const pool = D.picks.filter((p) => cfg.sports.includes(p.sport) && p.p >= cfg.minP && new Date(p.date) > now + 5 * 60e3 && new Date(p.date) <= endD && !exclude.has(pickKey(p)))
-    .map((p) => { const real = overrides[pickKey(p)] || p.odds; const o = real || estB365(p); return { ...p, o, real: !!real }; })
-    .filter((p) => p.o > 1.01);
-  const used = new Set(); const steps = []; let bank = cfg.start; let t = now; let cum = 1;
-  while (bank < cfg.target * 0.95 && steps.length < 30) {
-    const need = Math.max(1.05, Math.min(cfg.mult, cfg.target / bank));
-    let best = null;
-    for (const hours of [30, 54, 96, 168]) {
-      const cand = pool.filter((p) => !used.has(pickKey(p)) && new Date(p.date) >= t && new Date(p.date) <= t + hours * 3600e3)
-        .sort((a, b) => b.p * b.o - a.p * a.o || b.p - a.p).slice(0, 45);
-      const n = cand.length;
-      const minO = Math.max(1.04, 1 + (need - 1) * 0.8);
-      const consider = (combo) => {
-        const po = combo.reduce((s, c) => s * c.o, 1); if (po < minO) return;
-        const pp = combo.reduce((s, c) => s * c.p, 1);
-        const cost = -Math.log(pp) / Math.log(Math.min(po, need)); // probabilidad perdida por unidad de subida
-        if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) < 1e-9 && po > best.o)) best = { legs: combo, p: pp, o: po, cost };
-      };
-      for (let i = 0; i < n; i++) {
-        consider([cand[i]]); if (cfg.legs < 2) continue;
-        for (let j = i + 1; j < n; j++) {
-          if (cand[j].eid === cand[i].eid) continue; consider([cand[i], cand[j]]); if (cfg.legs < 3) continue;
-          for (let k = j + 1; k < n; k++) {
-            if (cand[k].eid === cand[i].eid || cand[k].eid === cand[j].eid) continue; consider([cand[i], cand[j], cand[k]]); if (cfg.legs < 4) continue;
-            for (let l = k + 1; l < Math.min(n, 28); l++) { if ([cand[i], cand[j], cand[k]].some((c) => c.eid === cand[l].eid)) continue; consider([cand[i], cand[j], cand[k], cand[l]]); }
-          }
+    .map((p) => { const key = pickKey(p); const real = overrides[key] || p.odds; const o = real || estB365(p); return { ...p, o, real: !!real, key, ts: new Date(p.date).getTime() }; })
+    .filter((p) => p.o > 1.01).sort((a, b) => b.p * b.o - a.p * a.o || b.p - a.p);
+  const W = cfg.beam || 10;
+  const needOf = (bank) => Math.max(1.05, Math.min(cfg.mult, cfg.target / bank));
+
+  // Posibles siguientes pasos desde un estado: las mejores combinadas y, para variar, la mejor que termina en cada franja de tiempo
+  const expand = (st) => {
+    const need = needOf(st.bank), minO = Math.max(1.04, 1 + (need - 1) * 0.8);
+    const avail = pool.filter((p) => p.ts >= st.t && !st.used.has(p.key));
+    const cand = avail.slice(0, 22);
+    cand.push(...avail.filter((p) => p.ts <= st.t + 18 * H && !cand.includes(p)).slice(0, 10));
+    const n = cand.length, top = [], bucket = [];
+    const better = (cost, po, x) => !x || cost < x.cost - 1e-9 || (Math.abs(cost - x.cost) < 1e-9 && po > x.o);
+    const consider = (combo, po, pp) => {
+      if (po < minO) return;
+      const cost = -Math.log(pp) / Math.log(Math.min(po, need)); // probabilidad perdida por unidad de subida
+      let endT = 0; for (const c of combo) if (c.ts > endT) endT = c.ts;
+      const b = endT <= st.t + 6 * H ? 0 : endT <= st.t + 12 * H ? 1 : endT <= st.t + 24 * H ? 2 : endT <= st.t + 48 * H ? 3 : 4;
+      if (better(cost, po, bucket[b])) bucket[b] = { legs: combo, p: pp, o: po, cost, endT };
+      if (top.length < 3 || better(cost, po, top[top.length - 1])) {
+        top.push({ legs: combo, p: pp, o: po, cost, endT }); top.sort((x, y) => x.cost - y.cost || y.o - x.o); if (top.length > 3) top.pop();
+      }
+    };
+    for (let i = 0; i < n; i++) {
+      const a = cand[i]; consider([a], a.o, a.p); if (cfg.legs < 2) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = cand[j]; if (b.eid === a.eid) continue;
+        const o2 = a.o * b.o, p2 = a.p * b.p; consider([a, b], o2, p2); if (cfg.legs < 3) continue;
+        for (let k = j + 1; k < n; k++) {
+          const c = cand[k]; if (c.eid === a.eid || c.eid === b.eid) continue;
+          const o3 = o2 * c.o, p3 = p2 * c.p; consider([a, b, c], o3, p3); if (cfg.legs < 4) continue;
+          for (let l = k + 1; l < Math.min(n, 18); l++) { const d = cand[l]; if (d.eid === a.eid || d.eid === b.eid || d.eid === c.eid) continue; consider([a, b, c, d], o3 * d.o, p3 * d.p); }
         }
       }
-      if (!best && cfg.greedy) {
-        const legs = []; let po = 1, pp = 1;
-        // orden: la que más cuota aporta por cada punto de probabilidad que se pierde
-        const eff = (x) => Math.log(x.o) / -Math.log(Math.min(x.p, 0.999));
-        for (const p of pool.filter((x) => !used.has(pickKey(x)) && new Date(x.date) >= t && new Date(x.date) <= t + hours * 3600e3).sort((x, y) => eff(y) - eff(x))) {
-          if (legs.some((l) => l.eid === p.eid)) continue;
-          legs.push(p); po *= p.o; pp *= p.p;
-          if (po >= need) { best = { legs, p: pp, o: po, cost: 0 }; break; }
-          if (legs.length >= 15) break;
-        }
-      }
-      if (best) break;
     }
-    if (!best) { steps.push({ fail: true, bank, need }); break; }
-    best.legs.forEach((l) => used.add(pickKey(l)));
-    const goal = Math.min(cfg.target, bank * need); // escalón al que se quiere llegar
-    const stake = best.o >= goal / bank ? Math.min(bank, (goal - bank) / (best.o - 1)) : bank; // si aciertas: bank − stake + stake·cuota = goal
-    const keep = bank - stake; const ret = keep + stake * best.o; cum *= best.p;
-    steps.push({ ...best, stake, keep, ret, cum });
-    bank = ret; t = Math.max(...best.legs.map((l) => new Date(l.date).getTime())) + 2.5 * 3600e3;
+    let opts = [...top, ...bucket.filter(Boolean)];
+    if (!opts.length && cfg.greedy) {
+      // Plan automático: va sumando la selección que más cuota aporta por cada punto de probabilidad que se pierde
+      const eff = (x) => Math.log(x.o) / -Math.log(Math.min(x.p, 0.999));
+      const legs = []; let po = 1, pp = 1;
+      for (const p of [...avail].sort((x, y) => eff(y) - eff(x))) {
+        if (legs.some((l) => l.eid === p.eid)) continue;
+        legs.push(p); po *= p.o; pp *= p.p;
+        if (po >= need) { opts = [{ legs, p: pp, o: po, cost: 0, endT: Math.max(...legs.map((l) => l.ts)) }]; break; }
+        if (legs.length >= 15) break;
+      }
+    }
+    const seen = new Set();
+    return opts.filter((o) => { const k = o.legs.map((l) => l.key).join('|'); if (seen.has(k)) return false; seen.add(k); return true; }).map((best) => {
+      const goal = Math.min(cfg.target, st.bank * need); // escalón al que se quiere llegar
+      let stake = best.o >= goal / st.bank ? Math.min(st.bank, (goal - st.bank) / (best.o - 1)) : st.bank; // si aciertas: bank − stake + stake·cuota = goal
+      if (st.bank - stake < 0.05) stake = st.bank; // no guardar céntimos sueltos
+      const keep = st.bank - stake, ret = keep + stake * best.o, cum = st.cum * best.p;
+      const used = new Set(st.used); best.legs.forEach((l) => used.add(l.key));
+      const { endT, ...step } = best;
+      return { bank: ret, t: endT + GAP, cum, used, steps: [...st.steps, { ...step, stake, keep, ret, cum }] };
+    });
+  };
+
+  // Búsqueda en haz: explora muchas escaleras a la vez por todo el periodo y se queda con la mejor
+  const finals = []; let beam = [{ bank: cfg.start, t: now, cum: 1, used: new Set(), steps: [] }]; let rate = null;
+  for (let depth = 0; depth < 30 && beam.length; depth++) {
+    const next = [];
+    for (const st of beam) {
+      const kids = expand(st);
+      if (!kids.length) { finals.push({ ...st, stuck: true }); continue; }
+      for (const k of kids) {
+        if (k.bank >= cfg.target * 0.8) finals.push(k); // ya vale como aproximado
+        if (k.bank < cfg.target * 0.95) next.push(k);
+      }
+    }
+    if (!next.length) { beam = []; break; }
+    // Ritmo de referencia: la mejor probabilidad perdida por unidad de subida del primer nivel
+    if (rate === null) rate = Math.min(...next.map((s) => -Math.log(s.cum) / Math.log(s.bank / cfg.start)));
+    const span = Math.max(H, endD.getTime() - now);
+    // probabilidad final estimada (log): lo que queda por subir cuesta más si ya se ha gastado mucho tiempo
+    const proj = (s) => Math.log(s.cum) - rate * Math.log(Math.max(1, cfg.target / s.bank)) * (1 + 1.5 * Math.min(1, (s.t - now) / span));
+    const uniq = new Map(); next.forEach((s) => { const k = [...s.used].sort().join('|'); if (!uniq.has(k) || proj(s) > proj(uniq.get(k))) uniq.set(k, s); });
+    const all = [...uniq.values()].sort((x, y) => proj(y) - proj(x) || x.t - y.t);
+    const keepN = Math.ceil(W * 0.6);
+    beam = [...all.slice(0, keepN), ...all.slice(keepN).sort((x, y) => x.t - y.t || proj(y) - proj(x)).slice(0, W - keepN)]; // y alguna que termina antes, para dejar sitio a más pasos
   }
-  const ok = steps.filter((s) => !s.fail);
+  finals.push(...beam.filter((s) => s.steps.length));
+  if (!finals.length) finals.push({ bank: cfg.start, cum: 1, steps: [], stuck: true });
+  const failedOf = (s) => !!s.stuck && s.bank < cfg.target * 0.8;
+  const score = (s) => (s.steps.length ? s.cum : 0) * Math.min(1, s.bank / cfg.target);
+  // Si ninguna llega cerca, la que más sube; si alguna llega, la más probable
+  const f = finals.sort((x, y) => failedOf(x) - failedOf(y) || (failedOf(x) ? y.bank - x.bank || y.cum - x.cum : score(y) - score(x) || x.steps.length - y.steps.length))[0];
+  const ok = f.steps;
+  const steps = f.stuck ? [...ok, { fail: true, bank: f.bank, need: needOf(f.bank) }] : [...ok];
+  const used = new Set(); ok.forEach((s) => s.legs.forEach((l) => used.add(l.key)));
   const finalBank = ok.length ? ok[ok.length - 1].ret : cfg.start;
+  const pAll = ok.length ? ok[ok.length - 1].cum : 0;
   // Aproximado: vale quedarse cerca del objetivo (≥ 80 %). "failed" solo si se queda lejos.
-  return { steps, ok, used, finalBank, pAll: ok.length ? ok[ok.length - 1].cum : 0, failed: steps.some((s) => s.fail) && finalBank < cfg.target * 0.8, approx: finalBank < cfg.target - 0.01, avgP: ok.length ? Math.pow(ok[ok.length - 1].cum, 1 / ok.length) : 0 };
+  return { steps, ok, used, finalBank, pAll, failed: steps.some((s) => s.fail) && finalBank < cfg.target * 0.8, approx: finalBank < cfg.target - 0.01, avgP: ok.length ? Math.pow(pAll, 1 / ok.length) : 0 };
 }
 // ================= MI APUESTA (estado compartido) =================
 let SLIP = store.get('slip', []); // [{ k: clave de selección, o: cuota escrita por el usuario }]
@@ -1022,7 +1065,7 @@ function viewLadder() {
       let auto = null;
       for (const m of [1.5, 2, 3, 5, 10, 20, 50]) {
         const cc = { ...c, mult: m, legs: Math.max(c.legs, 3), minP: Math.min(c.minP, 0.6), greedy: true };
-        const pl = planLadder(cc, overrides); if (!pl.ok.length || pl.failed) continue;
+        const pl = planLadder({ ...cc, beam: 4 }, overrides); if (!pl.ok.length || pl.failed) continue;
         const sc = pl.pAll * Math.min(1, pl.finalBank / cfg.target);
         if (!auto || sc > auto.sc) auto = { cc, sc, m };
       }
@@ -1039,7 +1082,7 @@ function viewLadder() {
     const plans = []; const excl = new Set();
     for (let i = 0; i < 3; i++) { const pl = planLadder(c, overrides, excl); if (!pl.ok.length) break; plans.push(pl); pl.used.forEach((k) => excl.add(k)); }
     $('#lcmp').innerHTML = `<h3 class="cat-h">Comparar multiplicadores</h3><div class="tbl-wrap"><table><thead><tr><th class="l">Por paso</th><th>Pasos</th><th>Acierto por paso</th><th>Probabilidad de llegar</th></tr></thead><tbody>
-      ${MULTS.map((m) => { const pl = planLadder({ ...c, mult: m }, overrides); return `<tr class="click ${m === c.mult ? 'row-on' : ''}" data-m="${m}"><td class="l">×${String(m).replace('.', ',')}</td><td class="num">${pl.ok.length || '—'}</td><td class="num">${pl.ok.length ? pc(pl.avgP, 1) : '—'}</td><td class="num"><b>${pl.ok.length ? pc(pl.pAll, 1) : 'no alcanzable'}</b>${pl.failed && pl.ok.length ? ' <span class="muted small">(faltan partidos)</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>
+      ${MULTS.map((m) => { const pl = planLadder({ ...c, mult: m, beam: 4 }, overrides); return `<tr class="click ${m === c.mult ? 'row-on' : ''}" data-m="${m}"><td class="l">×${String(m).replace('.', ',')}</td><td class="num">${pl.ok.length || '—'}</td><td class="num">${pl.ok.length ? pc(pl.avgP, 1) : '—'}</td><td class="num"><b>${pl.ok.length ? pc(pl.pAll, 1) : 'no alcanzable'}</b>${pl.failed && pl.ok.length ? ' <span class="muted small">(faltan partidos)</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="muted small">Multiplicar poco por paso hace cada paso más seguro, pero necesitas más pasos. La última columna es la que cuenta.</p>`;
     $('#lcmp').querySelectorAll('tr[data-m]').forEach((tr) => tr.onclick = () => { $('#lMult').value = tr.dataset.m; advChange(); });
     if (!plans.length) {
