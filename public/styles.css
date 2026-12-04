@@ -293,3 +293,51 @@ nav a,.nav-dd>button{white-space:nowrap}
 .lg-sel label{font-weight:600;color:var(--tx2);font-size:13px}
 .lg-sel select{min-width:260px;max-width:100%;padding:9px 12px;font-size:14px}
 .days{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+
+/* ---------- Ronda 4: diseño más atractivo ---------- */
+body::before{background:radial-gradient(1000px 560px at 85% -10%,rgba(0,227,140,.13),transparent 60%),radial-gradient(800px 480px at -10% 5%,rgba(79,163,255,.10),transparent 60%),radial-gradient(700px 500px at 50% 110%,rgba(167,139,250,.07),transparent 60%)}
+::selection{background:rgba(0,227,140,.3)}
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-track{background:var(--bg)} ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:99px;border:2px solid var(--bg)}
+.grad{background:linear-gradient(90deg,var(--acc),#4fd1ff 55%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero h1{text-shadow:0 0 40px rgba(0,227,140,.08)}
+.top{box-shadow:0 1px 0 rgba(255,255,255,.02),0 10px 30px rgba(0,0,0,.25)}
+.logo-mark{box-shadow:0 0 18px rgba(0,227,140,.35)}
+nav a,.chip,.btn,.more,.add{transition:background .15s,color .15s,border-color .15s,transform .15s,box-shadow .15s}
+.chip.on{box-shadow:0 4px 16px rgba(0,227,140,.25)}
+.btn:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(0,227,140,.3)}
+.more:hover{border-color:var(--acc);color:var(--acc)}
+.card,.kpi,.pick,.ev,.filters{background:linear-gradient(180deg,var(--card2),var(--card));box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+.pick:hover,.ev:hover{border-color:rgba(0,227,140,.45);transform:translateY(-2px);box-shadow:0 12px 30px rgba(0,0,0,.35),0 0 0 1px rgba(0,227,140,.08)}
+.ev{transition:border-color .15s,transform .15s,box-shadow .15s}
+.kpi{position:relative;overflow:hidden}
+.kpi::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--acc),#4fd1ff)}
+.kpi:nth-child(2)::after{background:linear-gradient(180deg,#4fd1ff,var(--blue))} .kpi:nth-child(3)::after{background:linear-gradient(180deg,var(--violet),#f472b6)} .kpi:nth-child(4)::after{background:linear-gradient(180deg,var(--gold),#ff8a4a)}
+.kpi .v{background:linear-gradient(90deg,var(--tx),#b9c6d8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sec-h h2{display:flex;align-items:center;gap:10px}
+.sec-h h2::before{content:"";width:4px;height:20px;border-radius:4px;background:linear-gradient(180deg,var(--acc),#4fd1ff)}
+/* Accesos rápidos de la portada */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 26px}
+.tile{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:16px;border:1px solid var(--line2);color:var(--tx);background:var(--card);transition:transform .18s,box-shadow .18s,border-color .18s;min-height:132px}
+.tile::before{content:"";position:absolute;inset:0;opacity:.55;background:var(--tg);pointer-events:none}
+.tile>*{position:relative}
+.tile .ti{font-size:28px;line-height:1}
+.tile b{font-size:16.5px;letter-spacing:-.01em}
+.tile span{color:var(--tx2);font-size:13px;line-height:1.4}
+.tile i{font-style:normal;margin-top:auto;font-weight:600;font-size:13px;color:var(--tc)}
+.tile:hover{transform:translateY(-3px);border-color:var(--tc);box-shadow:0 14px 34px rgba(0,0,0,.4)}
+.t-top{--tc:#ff8a4a;--tg:radial-gradient(260px 160px at 100% 0,rgba(255,138,74,.28),transparent 70%)}
+.t-odd{--tc:#4fd1ff;--tg:radial-gradient(260px 160px at 100% 0,rgba(79,209,255,.26),transparent 70%)}
+.t-lad{--tc:var(--acc);--tg:radial-gradient(260px 160px at 100% 0,rgba(0,227,140,.26),transparent 70%)}
+.t-bld{--tc:var(--violet);--tg:radial-gradient(260px 160px at 100% 0,rgba(167,139,250,.28),transparent 70%)}
+@media (max-width:900px){ .tiles{grid-template-columns:repeat(2,1fr)} }
+@media (max-width:520px){ .tiles{grid-template-columns:1fr 1fr;gap:10px} .tile{min-height:0;padding:14px} .tile span{display:none} }
+/* Menú: con tantas secciones, se pliega antes */
+@media (max-width:1240px){
+  nav{display:none;position:absolute;top:64px;left:0;right:0;background:rgba(12,16,23,.97);backdrop-filter:blur(14px);flex-direction:column;padding:10px;border-bottom:1px solid var(--line);box-shadow:0 20px 40px rgba(0,0,0,.45)}
+  nav.open{display:flex}
+  nav a{padding:11px 14px;font-size:15px}
+  .menu-btn{display:block;margin-left:0}
+  .b365-btn{margin-left:auto}
+  .nav-dd>button{display:none}
+  .dd-menu{display:flex;position:static;border:0;box-shadow:none;background:none;padding:0;min-width:0}
+}

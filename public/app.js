@@ -379,9 +379,15 @@ function viewHome() {
   app.innerHTML = `
   <section class="hero"><div>
     <span class="badge"><span class="dot"></span>Actualizado ${ago(D.generatedAt)}</span>
-    <h1 style="margin-top:14px">Lo más probable,<br>respaldado por datos.</h1>
+    <h1 style="margin-top:14px">Lo más probable,<br><span class="grad">respaldado por datos.</span></h1>
     <p>Cada probabilidad sale de estadísticas partido a partido, ajustadas al rival, la localía, los minutos, el cansancio y las bajas. Los datos se actualizan solos a medida que se juegan los partidos.</p>
   </div></section>
+  <div class="tiles">
+    <a class="tile t-top" href="#top"><span class="ti">🔥</span><b>Apuestas top</b><span>Las fijas del día: alta probabilidad e historial casi perfecto.</span><i>Ver las top →</i></a>
+    <a class="tile t-odd" href="#cuotas"><span class="ti">💎</span><b>Mejores cuotas</b><span>Elige la cuota (1,10, 1,20… 2,00) y mira las más probables.</span><i>Elegir cuota →</i></a>
+    <a class="tile t-lad" href="#escalera"><span class="ti">🪜</span><b>La escalera de Yirenkyi</b><span>De poco dinero a tu objetivo, paso a paso.</span><i>Montar escalera →</i></a>
+    <a class="tile t-bld" href="#crear"><span class="ti">🧾</span><b>Crea tu apuesta</b><span>Busca, filtra y arma tu combinada con su probabilidad.</span><i>Crear apuesta →</i></a>
+  </div>
   <div class="kpis">
     <div class="kpi"><div class="v">${totalMatches.toLocaleString('es-ES')}</div><div class="l">partidos analizados</div></div>
     <div class="kpi"><div class="v">${totalPlayers.toLocaleString('es-ES')}</div><div class="l">jugadores con ficha</div></div>
@@ -634,7 +640,7 @@ function viewMLB() {
   const live = (M.events || []).length > 0;
   const render = () => {
     app.innerHTML = `<section class="hero"><div><span class="badge ${live ? '' : 'gold'}">${live ? `${M.events.length} partidos próximos` : `Temporada ${M.season} terminada${M.nextDate ? ' · vuelve el ' + new Date(M.nextDate).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}`}</span><h1 style="margin-top:12px">⚾ Béisbol · MLB</h1>
-      <p>Probabilidades por partido con los game logs oficiales de cada jugador. Cuando hay partidos, se ajustan al abridor rival (WHIP y ERA) y entran solas en Próximos, Por probabilidad y la Escalera.</p></div></section>
+      <p>Probabilidades por partido con los game logs oficiales de cada jugador. Cuando hay partidos, se ajustan al abridor rival (WHIP y ERA) y entran solas en Próximos, Por probabilidad y la escalera de Yirenkyi.</p></div></section>
       ${tabs([...(live ? [['partidos', 'Próximos partidos']] : []), ['bateadores', 'Bateadores'], ['lanzadores', 'Lanzadores abridores']], tab, 't')}<div id="body"></div>`;
     bindTabs('t', (v) => { tab = v; store.set('mlbT', tab); render(); });
     const body = $('#body');
@@ -910,6 +916,51 @@ function viewTop() {
   ['#tf', '#tv', '#tp2'].forEach((s) => bindPickClicks($(s)));
 }
 
+// ================= MEJORES CUOTAS =================
+// Franjas de cuota de bet365: 1,10–1,19 · 1,20–1,29 · … · 1,90–1,99 · 2,00–2,09. En cada una, las más probables.
+const ODD_BANDS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const bandName = (b) => `${(b / 10).toFixed(2).replace('.', ',')}–${(b / 10 + 0.09).toFixed(2).replace('.', ',')}`;
+function viewOdds() {
+  const st = { b: 'all', sport: 'all', hours: 72, ...store.get('oddF', {}) };
+  const render = () => {
+    const now = NOW();
+    const seen = new Set();
+    const base = upcomingPicks().filter((p) => (st.sport === 'all' || p.sport === st.sport) && new Date(p.date) > now + 5 * 60e3 && new Date(p.date) < now + st.hours * 3600e3)
+      .sort((a, b) => b.p - a.p || b.p * legOdds(b) - a.p * legOdds(a))
+      .filter((p) => { const k = p.eid + '|' + p.who + '|' + (p.cat || '') + '|' + Math.floor(legOdds(p) * 10); return seen.has(k) ? false : seen.add(k); }); // sin repetir la misma línea del mismo jugador
+    const byBand = Object.fromEntries(ODD_BANDS.map((b) => [b, []]));
+    for (const p of base) { const b = Math.floor(Math.round(legOdds(p) * 100) / 10); if (byBand[b]) byBand[b].push(p); }
+    app.innerHTML = `<section class="hero"><div><span class="badge gold">Cuotas de bet365</span><h1 style="margin-top:12px">💎 Mejores cuotas</h1>
+      <p>Elige la cuota que quieres y te enseñamos las selecciones <b>más probables</b> que pagan eso. Por ejemplo, en <b>1,10</b> salen las que pagan entre 1,10 y 1,19, ordenadas de más a menos probable.</p></div></section>
+      ${tabs([['all', 'Resumen'], ...ODD_BANDS.map((b) => [String(b), (b / 10).toFixed(2).replace('.', ',')])], st.b, 'ob')}
+      <div class="filters">${['all', ...SPORTS].map((s) => `<button class="chip ${st.sport === s ? 'on' : ''}" data-os="${s}">${s === 'all' ? 'Todo' : SPORT[s].ic + ' ' + SPORT[s].n}</button>`).join('')}
+        <span style="width:8px"></span>${[[24, '24 h'], [72, '3 días'], [168, '7 días']].map(([h, n]) => `<button class="chip ${st.hours === h ? 'on' : ''}" data-oh="${h}">${n}</button>`).join('')}</div>
+      <div id="obody"></div>
+      <p class="muted small" style="margin-top:14px">Las cuotas con "≈" son estimaciones de lo que paga bet365. Antes de apostar, comprueba en bet365 que la cuota sigue en esa franja.</p>`;
+    const save = () => store.set('oddF', st);
+    bindTabs('ob', (v) => { st.b = v; save(); render(); });
+    bindTabs('os', (v) => { st.sport = v; save(); render(); });
+    bindTabs('oh', (v) => { st.hours = +v; save(); render(); });
+    const body = $('#obody');
+    if (st.b === 'all') {
+      // Resumen: las 3 más probables de cada franja
+      body.innerHTML = ODD_BANDS.map((b) => `<section class="sec"><div class="sec-h"><div><h2>Cuota ${bandName(b)}</h2><div class="muted small">${byBand[b].length.toLocaleString('es-ES')} selecciones · la mejor acierta el ${byBand[b][0] ? pc(byBand[b][0].p) : '—'}</div></div>${byBand[b].length > 3 ? `<button class="btn-ghost" style="width:auto;margin:0" data-go="${b}">Ver todas →</button>` : ''}</div>
+        <div class="picks">${byBand[b].slice(0, 3).map(pickCard).join('') || '<div class="empty">Nada en esta franja.</div>'}</div></section>`).join('');
+      body.querySelectorAll('[data-go]').forEach((x) => x.onclick = () => { st.b = x.dataset.go; save(); render(); scrollTo(0, 0); });
+      body.querySelectorAll('.picks').forEach(bindPickClicks);
+    } else {
+      const list = byBand[+st.b] || []; let shown = 30;
+      const draw = () => {
+        body.innerHTML = `<h3 class="cat-h">Cuota ${bandName(+st.b)} · de más a menos probable (${list.length.toLocaleString('es-ES')})</h3><div class="picks">${list.slice(0, shown).map(pickCard).join('') || '<div class="empty">Nada en esta franja con estos filtros.</div>'}</div>${list.length > shown ? '<button class="more" id="omore">Ver más</button>' : ''}`;
+        const m = $('#omore'); if (m) m.onclick = () => { shown += 30; draw(); };
+        bindPickClicks(body.querySelector('.picks'));
+      };
+      draw();
+    }
+  };
+  render();
+}
+
 // ================= CREA TU APUESTA =================
 function viewBuilder() {
   const qs = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -1031,7 +1082,7 @@ function viewLadder() {
   let opt = 0;
   const C = () => ({ start: cfg.start, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
   const DAYS = [[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, '1 semana'], [14, '2 semanas']];
-  app.innerHTML = `<section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 Escalera</h1>
+  app.innerHTML = `<section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 La escalera de Yirenkyi</h1>
     <p>La idea es simple: en cada paso apuestas la cantidad justa para subir al siguiente escalón y guardas el resto. Así vas subiendo, paso a paso, hasta llegar <b>exactamente a tu objetivo</b>. Si fallas un paso, la escalera se acaba, pero conservas lo que tenías guardado.</p></div></section>
     <div class="card lad-easy">
       <div class="q"><span class="qn">1</span><div><b>¿Con cuánto empiezas?</b><div class="money"><input type="number" id="lStart" min="1" step="1" value="${cfg.start}"> €</div></div></div>
@@ -1171,7 +1222,7 @@ $('#b365Btn').onclick = () => { store.set('b365', !B365_ON()); buildIndex(); pai
 paintB365();
 document.querySelector('.nav-dd > button').onclick = (e) => { e.stopPropagation(); e.currentTarget.parentNode.classList.toggle('open'); };
 document.addEventListener('click', () => document.querySelector('.nav-dd')?.classList.remove('open'));
-const routes = { inicio: viewHome, top: viewTop, crear: viewBuilder, nfl: viewNFL, proximos: viewNext, probabilidad: viewTiers, futbol: viewFootball, nba: viewNBA, mlb: viewMLB, tenis: viewTennis, escalera: viewLadder, metodo: viewMethod };
+const routes = { inicio: viewHome, top: viewTop, cuotas: viewOdds, crear: viewBuilder, nfl: viewNFL, proximos: viewNext, probabilidad: viewTiers, futbol: viewFootball, nba: viewNBA, mlb: viewMLB, tenis: viewTennis, escalera: viewLadder, metodo: viewMethod };
 function route(keepScroll) {
   const r = (location.hash.slice(1).split('?')[0] || 'inicio'); const y = window.scrollY;
   (routes[r] || viewHome)();
