@@ -137,7 +137,7 @@ const B365_RULES = [
   ['mlb', 'team', /^Carreras por equipo/, 'Equipos › Total de carreras del equipo'],
   // ---- Tenis ----
   ['tennis', 'team', /^Ganador/, 'Partido › Ganador del partido'],
-  ['tennis', 'team', /gana al menos un set/, null], // bet365 no lo ofrece
+  ['tennis', 'team', /gana al menos un set/, 'Winamax › Sets › Gana al menos un set (no está en bet365)'],
   ['tennis', 'team', /Se juegan 3 sets/, 'Sets › Total de sets Más de 2,5'],
   ['tennis', 'team', /^(Sets|Resultado en sets)/, 'Sets › Resultado exacto en sets'],
   ['tennis', 'team', /^Total juegos/, 'Juegos › Total de juegos'],
@@ -158,7 +158,7 @@ function b365Sel(p) {
   return '';
 }
 const B365_ON = () => store.get('b365', true);
-const b365Line = (p) => { const r = b365(p); if (!r) return ''; const s = b365Sel(p); return `<div class="b365">bet365 › ${esc(r)}${s ? ` · <b>${esc(s)}</b>` : ''}</div>`; };
+const b365Line = (p) => { const r = b365(p); if (!r) return ''; const s = b365Sel(p); return `<div class="b365">${r.startsWith('Winamax') ? '' : 'bet365 › '}${esc(r)}${s ? ` · <b>${esc(s)}</b>` : ''}</div>`; };
 
 let fbPlayers, fbTeams, nbaPlayers, nflPlayers, nflTeams, PICK_BY_KEY, mlbPlayers, picksBy, picksByEvent, EVENTS, EVENT_BY_ID, totalPlayers, totalMatches;
 function buildIndex() {
