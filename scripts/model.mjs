@@ -64,6 +64,7 @@ const FB_MARKETS = [
   ['fc', 1, 'Comete al menos 1 falta', 'Faltas'], ['fc', 2, 'Comete 2+ faltas', 'Faltas'], ['fc', 3, 'Comete 3+ faltas', 'Faltas'],
   ['fs', 1, 'Recibe al menos 1 falta', 'Faltas recibidas'], ['fs', 2, 'Recibe 2+ faltas', 'Faltas recibidas'], ['fs', 3, 'Recibe 3+ faltas', 'Faltas recibidas'], ['fs', 4, 'Recibe 4+ faltas', 'Faltas recibidas'],
   ['yc', 1, 'Ve tarjeta', 'Tarjetas'], ['off', 1, 'Cae en fuera de juego', 'Fueras de juego'], ['off', 2, '2+ fueras de juego', 'Fueras de juego'],
+  ['tk', 1, 'Al menos 1 entrada', 'Entradas'], ['tk', 2, '2+ entradas', 'Entradas'], ['tk', 3, '3+ entradas', 'Entradas'], ['tk', 4, '4+ entradas', 'Entradas'],
 ];
 const GK_MARKETS = [['sv', 1, 'Al menos 1 parada'], ['sv', 2, '2+ paradas'], ['sv', 3, '3+ paradas'], ['sv', 4, '4+ paradas'], ['sv', 5, '5+ paradas']];
 const FB_OPP_KEY = { sh: 'shA', sot: 'sotA', g: 'gA', a: 'gA', ga: 'gA', fc: 'fsA', fs: 'fcA', yc: 'ycF', off: 'offA', sv: 'sotFor' };
@@ -89,7 +90,7 @@ function footballLeague(code, L) {
       const P = (players[p.id] ||= { id: p.id, n: p.n, pos: p.pos, t: p.t, log: [] });
       P.t = p.t; P.pos = p.pos || P.pos;
       P.log.push({ mid: m.id, d: m.date, opp: opp.abbr, oppId: opp.id, home: isHome ? 1 : 0, st: p.st,
-        g: p.g || 0, a: p.a || 0, sh: p.sh || 0, sot: p.sot || 0, fc: p.fc || 0, fs: p.fs || 0, off: p.off || 0, yc: p.yc || 0, rc: p.rc || 0, sv: p.sv || 0 });
+        g: p.g || 0, a: p.a || 0, sh: p.sh || 0, sot: p.sot || 0, fc: p.fc || 0, fs: p.fs || 0, off: p.off || 0, yc: p.yc || 0, rc: p.rc || 0, sv: p.sv || 0, tk: p.tk ?? null });
     }
   }
   const htRatio = ftGoalsWithHt > 50 ? htGoals / ftGoalsWithHt : 0.44;
@@ -221,7 +222,8 @@ function footballLeague(code, L) {
         const list = isGK ? GK_MARKETS.map(([a, b, c2]) => [a, b, c2, 'Paradas']) : FB_MARKETS;
         const cands = [];
         for (const [key, k, lab, cat] of list) {
-          const allVals = starts.map((x) => (key === 'ga' ? x.g + x.a : x[key]));
+          const allVals = (key === 'tk' ? starts.filter((x) => x.tk != null) : starts).map((x) => (key === 'ga' ? x.g + x.a : x[key]));
+          if (key === 'tk' && allVals.length < 5) continue; // entradas: solo con datos suficientes
           const vals = allVals.slice(-10);
           const f = oppFactor(oppT.id, FB_OPP_KEY[key]) * (['sh', 'sot', 'g', 'a', 'ga'].includes(key) ? (home ? homeShotF : 1 / homeShotF) : 1);
           const m = wmean(allVals, 0.93) * f; const v = variance(allVals) * f * f;
@@ -660,7 +662,23 @@ function tennisModel(tour, D) {
 
 // =====================================================================
 const out = { generatedAt: NOW, collectedAt: raw.collectedAt, football: {}, nba: null, nfl: null, mlb: null, tennis: {} };
-if (raw.football) for (const [code, L] of Object.entries(raw.football)) out.football[code] = footballLeague(code, L);
+// Copas (Champions, Europa League, Conference, Copa del Rey): pocos partidos por equipo, así que
+// se completan con los partidos de liga de esos mismos equipos (de todas las ligas recogidas).
+const CUPS = new Set(['uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'esp.copa_del_rey']);
+if (raw.football) {
+  const allLeague = Object.entries(raw.football).filter(([c]) => !CUPS.has(c)).flatMap(([, L]) => L.matches);
+  for (const [code, L] of Object.entries(raw.football)) {
+    if (!CUPS.has(code)) { out.football[code] = footballLeague(code, L); continue; }
+    const ids = new Set([...L.matches, ...L.upcoming].flatMap((m) => [m.home.id, m.away.id]));
+    const seen = new Set(L.matches.map((m) => m.id));
+    const extra = allLeague.filter((m) => !seen.has(m.id) && (ids.has(m.home.id) || ids.has(m.away.id)));
+    const res = footballLeague(code, { ...L, matches: [...L.matches, ...extra] });
+    res.matches = L.matches.length; res.cup = true;
+    res.players = []; // ya están en sus ligas; se evita duplicar datos
+    res.teams = res.teams.filter((t) => ids.has(t.id));
+    out.football[code] = res;
+  }
+}
 if (raw.nba) out.nba = nbaModel(raw.nba);
 if (raw.nfl) out.nfl = nflModel(raw.nfl);
 if (raw.mlb) out.mlb = mlbModel(raw.mlb);

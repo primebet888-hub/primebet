@@ -9,10 +9,15 @@ const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
 const TODAY = today();
 const log = (...a) => console.log('[' + new Date().toLocaleTimeString() + ']', ...a);
 
+// [nombre, inicio de la recogida]. Las ligas de calendario anual se recogen desde julio (forma reciente).
 const FOOTBALL_LEAGUES = {
-  'esp.1': 'LaLiga', 'eng.1': 'Premier League', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga', 'fra.1': 'Ligue 1',
+  'esp.1': ['LaLiga', '2026-08-08'], 'eng.1': ['Premier League', '2026-08-08'], 'ita.1': ['Serie A', '2026-08-08'], 'ger.1': ['Bundesliga', '2026-08-08'], 'fra.1': ['Ligue 1', '2026-08-08'],
+  'uefa.champions': ['Champions League', '2026-09-01'], 'uefa.europa': ['Europa League', '2026-09-01'], 'uefa.europa.conf': ['Conference League', '2026-09-01'], 'esp.copa_del_rey': ['Copa del Rey', '2026-10-01'],
+  'esp.2': ['LaLiga Hypermotion', '2026-08-08'], 'eng.2': ['Championship', '2026-08-01'], 'ita.2': ['Serie B', '2026-08-15'], 'ger.2': ['2. Bundesliga', '2026-08-01'],
+  'por.1': ['Liga Portugal', '2026-08-01'], 'ned.1': ['Eredivisie', '2026-08-01'], 'bel.1': ['Pro League (Bélgica)', '2026-07-20'], 'tur.1': ['Süper Lig (Turquía)', '2026-08-01'],
+  'sco.1': ['Premiership (Escocia)', '2026-08-01'], 'gre.1': ['Super League (Grecia)', '2026-08-15'], 'aut.1': ['Bundesliga (Austria)', '2026-07-25'], 'den.1': ['Superliga (Dinamarca)', '2026-07-15'],
+  'mex.1': ['Liga MX', '2026-07-01'], 'bra.1': ['Brasileirão', '2026-07-01'], 'arg.1': ['Liga Profesional (Argentina)', '2026-07-01'],
 };
-const FOOTBALL_SEASON_START = '2026-08-08';
 const NBA_SEASON_START = '2026-10-18';
 const UPCOMING_DAYS = 8;
 
@@ -84,11 +89,33 @@ function contextOf(s, homeId, awayId) {
 const SOCCER_PLAYER_KEYS = { totalGoals: 'g', goalAssists: 'a', totalShots: 'sh', shotsOnTarget: 'sot', foulsCommitted: 'fc', foulsSuffered: 'fs', offsides: 'off', yellowCards: 'yc', redCards: 'rc', saves: 'sv', shotsFaced: 'sf', goalsConceded: 'gc' };
 const SOCCER_TEAM_KEYS = { foulsCommitted: 'fc', yellowCards: 'yc', redCards: 'rc', offsides: 'off', wonCorners: 'cor', saves: 'sv', possessionPct: 'pos', totalShots: 'sh', shotsOnTarget: 'sot', accuratePasses: 'pa', totalPasses: 'pt', totalCrosses: 'cr', accurateCrosses: 'cra', totalLongBalls: 'lb', blockedShots: 'blk', effectiveTackles: 'tkw', totalTackles: 'tk', interceptions: 'int', totalClearance: 'clr' };
 
+// Entradas de cada jugador: ESPN solo las da en su API de estadísticas detalladas, una petición por jugador y partido.
+// Para no saturarla, solo se piden para los titulares de los partidos de los próximos días (sus últimos partidos).
+const TACKLE_LEAGUES = new Set(['esp.1', 'eng.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'esp.2', 'por.1', 'ned.1']);
+const TACKLE_DAYS = 3, TACKLE_GAMES = 8;
+async function fetchTackles(code, matches, upcoming) {
+  const until = addDays(TODAY, TACKLE_DAYS) + 'T23:59Z';
+  const teamIds = new Set(upcoming.filter((u) => u.date <= until).flatMap((u) => [u.home.id, u.away.id]));
+  const jobs = [];
+  for (const tid of teamIds) {
+    const tm = matches.filter((m) => m.home.id === tid || m.away.id === tid).sort((a, b) => a.date.localeCompare(b.date));
+    const ids = new Set(tm.slice(-2).flatMap((m) => m.players.filter((p) => p.t === tid && p.st && p.pos !== 'G').map((p) => p.id)));
+    for (const pid of ids) for (const m of tm.filter((m) => m.players.some((p) => p.id === pid && p.st)).slice(-TACKLE_GAMES)) jobs.push([m, tid, pid]);
+  }
+  if (!jobs.length) return;
+  log(`  entradas de jugador: ${jobs.length} fichas`);
+  await pool(jobs, 4, async ([m, tid, pid]) => {
+    const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${code}/events/${m.id}/competitions/${m.id}/competitors/${tid}/roster/${pid}/statistics/0`, { permanent: true });
+    const tk = j?.splits?.categories?.find((x) => x.name === 'defensive')?.stats?.find((s) => s.name === 'totalTackles')?.value;
+    if (tk != null) { const p = m.players.find((x) => x.id === pid); if (p) p.tk = num(tk); }
+  });
+}
+
 async function football() {
   const out = {};
-  for (const [code, name] of Object.entries(FOOTBALL_LEAGUES)) {
+  for (const [code, [name, start]] of Object.entries(FOOTBALL_LEAGUES)) {
     log('Fútbol', name, '— marcadores');
-    const { finished, upcoming } = await scanScoreboards(`soccer/${code}`, FOOTBALL_SEASON_START, addDays(TODAY, UPCOMING_DAYS));
+    const { finished, upcoming } = await scanScoreboards(`soccer/${code}`, start, addDays(TODAY, UPCOMING_DAYS));
     log(`  ${finished.length} jugados, ${upcoming.length} próximos — descargando fichas de partido`);
     const matches = (await pool(finished, 10, async (m) => {
       const s = await getJSON(`${ESPN}/soccer/${code}/summary?event=${m.id}`, { permanent: true });
@@ -125,6 +152,7 @@ async function football() {
       if (!u.odds?.home) u.odds = parseOdds(s?.pickcenter) || u.odds;
       u.ctx = contextOf(s, u.home.id, u.away.id);
     });
+    if (TACKLE_LEAGUES.has(code)) await fetchTackles(code, matches, upcoming);
     out[code] = { name, matches, upcoming };
   }
   return out;

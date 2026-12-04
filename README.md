@@ -1,6 +1,6 @@
 # PrimeBet
 
-Analítica deportiva con probabilidades por jugador y por partido: fútbol (LaLiga, Premier, Serie A, Bundesliga, Ligue 1), NBA, NFL, MLB y tenis (ATP/WTA), con Apuestas top, Crea tu apuesta y la **Escalera**.
+Analítica deportiva con probabilidades por jugador y por partido: fútbol (24 competiciones: grandes ligas, Champions, Europa League, Conference, Copa del Rey, segundas divisiones, más ligas europeas y americanas), NBA, NFL, MLB y tenis (ATP/WTA), con Apuestas top, Crea tu apuesta y la **Escalera**.
 
 ## Uso
 

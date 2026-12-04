@@ -27,7 +27,12 @@ const bindTabs = (attr, fn) => app.querySelectorAll(`[data-${attr}]`).forEach((b
 const NOW = () => Date.now();
 const upcomingPicks = () => D.picks.filter((p) => new Date(p.date) > NOW() - 5 * 60e3);
 const MARGIN = () => store.get('margin', 7);
-const legOdds = (p) => p.odds || Math.max(1.01, +(p.fair * (1 - MARGIN() / 100)).toFixed(2));
+const MAIN_CATS = /^(Resultado|Ganador|Hándicap|Total puntos|Goles|Doble oportunidad|Empate anula|Run line|Total carreras|Total juegos)$/;
+const YES_ONLY = /Goleador|Touchdown|Home run|Marca gol|Gol o asistencia|Doble-doble/;
+const b365Margin = (p) => (p.kind === 'player' ? (YES_ONLY.test((p.cat || '') + ' ' + p.lab) ? 0.2 : 0.12) : MAIN_CATS.test(p.cat || '') ? 0.06 : 0.09);
+const estB365 = (p) => Math.max(1.01, +(1 / Math.min(0.99, p.p * (1 + b365Margin(p)))).toFixed(2));
+// Cuota que mostramos: la real (DraftKings vía ESPN, muy parecida a bet365 en mercados principales) o la estimada de bet365
+const legOdds = (p) => p.odds || estB365(p);
 const pickKey = (p) => p.eid + '|' + p.who + '|' + p.lab;
 
 // ---------- Índices (se reconstruyen al llegar datos nuevos) ----------
@@ -46,6 +51,7 @@ const B365_RULES = [
   ['football', 'player', /^Faltas/, 'Crear apuesta › Jugador › Faltas cometidas'],
   ['football', 'player', /^Paradas/, 'Crear apuesta › Jugador › Paradas del portero'],
   ['football', 'player', /^Tarjetas/, 'Tarjetas › Jugador recibe tarjeta'],
+  ['football', 'player', /^Entradas/, 'Crear apuesta › Jugador › Entradas'],
   ['football', 'player', /Doblete|2\+ goles/, 'Goleadores › Marcará 2 o más'],
   ['football', 'team', /^Resultado exacto/, 'Partido › Resultado correcto'],
   ['football', 'team', /^Resultado/, 'Partido › Resultado final'],
@@ -241,7 +247,7 @@ function table(el, cols, rows, { sort, desc = true, onRow, search, limit = 400 }
 
 // ---------- Tarjeta de selección ----------
 function pickCard(p) {
-  const odds = p.odds ? `Cuota casa <b>${f2(p.odds)}</b>` : `Cuota justa <b>${f2(p.fair)}</b>`;
+  const odds = `Cuota bet365 <b>${p.odds ? '' : '≈'}${f2(legOdds(p))}</b>`;
   const edge = p.edge != null && p.edge > 0.02 ? ` <span class="edge">· valor +${pc(p.edge, 1)}</span>` : '';
   return `<div class="pick" data-pid="${esc(p.pid || '')}" data-eid="${esc(p.eid)}" data-sport="${p.sport}">
     ${ring(p.p)}
@@ -355,9 +361,9 @@ function eventModal(eid) {
     openModal(`<div class="ev-top" style="margin-bottom:6px"><span>${SPORT[ev.sport].ic} ${esc(ev.league || '')} · ${when(ev.date)} · ${until(ev.date)}</span></div><h2>${esc(ev.title)}</h2>
       ${ctxHTML(ev)}
       ${tabs([['equipo', `Mercados de partido (${ev.markets.length})`], ['jugadores', `Jugadores (${props.length})`]], tab, 'mt')}
-      ${tab === 'equipo' ? Object.entries(cats).map(([c, ms]) => `<h3 class="cat-h">${esc(c)}</h3><div class="mk mk3">${ms.map((m) => `<div title="Modelo ${pc(m.model || m.p)}${m.mkt ? ' · mercado ' + pc(m.mkt) : ''}"><span>${esc(m.lab)}</span><span><b style="color:${pColor(m.p)}">${pc(m.p)}</b> <span class="odds">${m.odds ? '@' + f2(m.odds) : '≈' + f2(m.fair)}</span></span></div>`).join('')}</div>`).join('')
+      ${tab === 'equipo' ? Object.entries(cats).map(([c, ms]) => `<h3 class="cat-h">${esc(c)}</h3><div class="mk mk3">${ms.map((m) => `<div title="Modelo ${pc(m.model || m.p)}${m.mkt ? ' · mercado ' + pc(m.mkt) : ''}"><span>${esc(m.lab)}</span><span><b style="color:${pColor(m.p)}">${pc(m.p)}</b> <span class="odds">${m.odds ? '@' + f2(m.odds) : '≈' + f2(estB365({ ...m, kind: 'team' }))}</span></span></div>`).join('')}</div>`).join('')
         : (props.length ? Object.entries(pcats).map(([c, ps]) => `<h3 class="cat-h">${esc(c)}</h3><div class="mk mk3">${ps.sort((a, b) => b.p - a.p).map((p) => `<div class="pick-mini" data-pid="${esc(p.pid)}" data-sport="${p.sport}"><span><b>${esc(p.who)}</b> ${esc(p.lab)}</span><span><b style="color:${pColor(p.p)}">${pc(p.p)}</b> <span class="odds">${p.hist || ''}</span></span></div>`).join('')}</div>`).join('') : '<p class="muted">Sin mercados de jugadores para este partido.</p>')}
-      <p class="muted small" style="margin-top:14px">"≈" = cuota justa (sin margen de la casa). "@" = cuota real de la casa. Al pasar el ratón ves la estimación del modelo y del mercado.</p>`);
+      <p class="muted small" style="margin-top:14px">"≈" = cuota de bet365 estimada. "@" = cuota real publicada. Al pasar el ratón ves la estimación del modelo y del mercado.</p>`);
     $('#modalBody').querySelectorAll('[data-mt]').forEach((b) => b.onclick = () => { tab = b.dataset.mt; render(); });
     $('#modalBody').querySelectorAll('.pick-mini').forEach((m) => m.onclick = () => openPlayer(m.dataset.pid, m.dataset.sport));
   };
@@ -432,7 +438,7 @@ function viewNext() {
       <p>Los partidos que antes empiezan, con su contexto (clasificación, racha en todas las competiciones, descanso, cara a cara, bajas y noticias) y las mejores combinadas para meter ahora.</p></div></section>
       <div class="filters">${['all', ...SPORTS].map((s) => `<button class="chip ${st.sport === s ? 'on' : ''}" data-ns="${s}">${s === 'all' ? 'Todo' : SPORT[s].ic + ' ' + SPORT[s].n}</button>`).join('')}
         <span style="width:8px"></span>${[[6, 'Próximas 6 h'], [12, '12 h'], [24, '24 h'], [48, '48 h'], [168, '7 días']].map(([h, n]) => `<button class="chip ${st.hours === h ? 'on' : ''}" data-nh="${h}">${n}</button>`).join('')}</div>
-      <section class="sec"><div class="sec-h"><div><h2>Mejores combis para meter</h2><div class="muted small">Con los partidos de esta ventana · cuotas de jugador estimadas con ${MARGIN()}% de margen</div></div></div>
+      <section class="sec"><div class="sec-h"><div><h2>Mejores combis para meter</h2><div class="muted small">Con los partidos de esta ventana · cuotas de bet365 estimadas con su margen habitual</div></div></div>
         ${combos.length ? `<div class="grid g2">${combos.map(([t, c]) => comboCard(c, t)).join('')}</div>` : '<div class="empty">No hay suficientes selecciones en esta ventana. Amplía las horas.</div>'}</section>
       <section class="sec"><div class="sec-h"><h2>${evs.length} partidos</h2></div>
         ${evs.length ? `<div class="grid g2" id="evs">${evs.map((e) => eventCard(e, { withCtx: true, withProps: 6 })).join('')}</div>` : '<div class="empty">No hay partidos en esta ventana.' + (st.sport === 'mlb' ? ` La MLB vuelve el ${D.mlb?.nextDate ? new Date(D.mlb.nextDate).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }) : 'próximamente'}.` : '') + '</div>'}</section>`;
@@ -473,7 +479,7 @@ function viewTiers() {
         const pool = poolFrom(base.filter((p) => p.p >= lo));
         const sets = [2, 3, 4].map((k) => [k, bestCombos({ pool, k, minP: lo, n: 3 })]);
         body.innerHTML = sets.map(([k, cs]) => `<h3 class="cat-h">Combis de ${k} · probabilidad conjunta ≥ ${st.t}%</h3>${cs.length ? `<div class="grid g3">${cs.map((c, i) => comboCard(c, `Opción ${i + 1}`)).join('')}</div>` : `<div class="empty">No hay combinaciones posibles: para que ${k} selecciones juntas superen el ${st.t}%, cada una debería rondar el ${pc(Math.pow(lo, 1 / k))}, y a esas probabilidades la cuota (con el margen de la casa) baja de 1,01. Prueba una franja menor o desactiva el margen en la Escalera.</div>`}`).join('') +
-          `<p class="muted small" style="margin-top:14px">Las cuotas con "≈" son estimadas (cuota justa menos ${MARGIN()}% de margen). Comprueba la cuota real en tu casa: si es más baja, la combi pierde valor.</p>`;
+          `<p class="muted small" style="margin-top:14px">Las cuotas con "≈" son estimaciones de lo que paga bet365 (con su margen: más alto en mercados de jugador). Comprueba la cuota real: si es más baja, la combi pierde valor.</p>`;
       }, 10);
     }
   };
@@ -481,6 +487,18 @@ function viewTiers() {
 }
 
 // ================= FÚTBOL =================
+const FB_GROUPS = [
+  ['Grandes ligas', ['esp.1', 'eng.1', 'ita.1', 'ger.1', 'fra.1']],
+  ['Copas y competiciones europeas', ['uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'esp.copa_del_rey']],
+  ['Segundas divisiones', ['esp.2', 'eng.2', 'ita.2', 'ger.2']],
+  ['Otras ligas de Europa', ['por.1', 'ned.1', 'bel.1', 'tur.1', 'sco.1', 'gre.1', 'aut.1', 'den.1']],
+  ['América', ['mex.1', 'bra.1', 'arg.1']],
+];
+function leagueSelect(code) {
+  const known = new Set(FB_GROUPS.flatMap(([, c]) => c));
+  const groups = [...FB_GROUPS, ['Otras', Object.keys(D.football).filter((c) => !known.has(c))]];
+  return `<div class="lg-sel"><label for="fbLeague">Competición</label><select id="fbLeague">${groups.map(([g, cs]) => { const ok = cs.filter((c) => D.football[c]); return ok.length ? `<optgroup label="${esc(g)}">${ok.map((c) => { const n = D.football[c].events.length; return `<option value="${c}" ${c === code ? 'selected' : ''}>${esc(D.football[c].name)}${n ? ` · ${n} partido${n > 1 ? 's' : ''}` : ''}</option>`; }).join('')}</optgroup>` : ''; }).join('')}</select></div>`;
+}
 function viewFootball() {
   const codes = Object.keys(D.football); let code = store.get('fbL', codes[0]); if (!D.football[code]) code = codes[0];
   let tab = store.get('fbT', 'partidos');
@@ -488,16 +506,18 @@ function viewFootball() {
     const L = D.football[code];
     app.innerHTML = `<section class="hero"><div><span class="badge gray">${L.matches} partidos jugados · ${L.players.length} jugadores</span><h1 style="margin-top:12px">⚽ Fútbol</h1>
       <p>Remates, remates a puerta, faltas cometidas y recibidas, fueras de juego, tarjetas, paradas, córners, pases, entradas, intercepciones y despejes de cada partido.</p></div></section>
-      ${tabs(codes.map((c) => [c, D.football[c].name]), code, 'l')}
+      ${leagueSelect(code)}
       ${tabs([['partidos', 'Próximos partidos'], ['jugadores', 'Jugadores'], ['equipos', 'Equipos']], tab, 't')}
       <div id="body"></div>`;
-    bindTabs('l', (v) => { code = v; store.set('fbL', code); render(); });
+    $('#fbLeague').onchange = (e) => { code = e.target.value; store.set('fbL', code); render(); };
     bindTabs('t', (v) => { tab = v; store.set('fbT', tab); render(); });
     const body = $('#body'); const lg = L.lg;
     if (tab === 'partidos') {
       const evs = L.events.map((e) => EVENT_BY_ID[e.id]).filter(Boolean);
       body.innerHTML = evs.length ? `<div class="grid g2" id="fbev">${evs.map((e) => eventCard(e, { withCtx: true, withProps: 4 })).join('')}</div>` : '<div class="empty">No hay partidos programados en los próximos días.</div>';
       bindEventCards($('#fbev'));
+    } else if (tab === 'jugadores' && L.cup) {
+      body.innerHTML = '<div class="empty">En las copas, las estadísticas de cada jugador están en la pestaña de su liga. Las probabilidades de esta competición ya usan sus partidos de copa y de liga juntos.</div>';
     } else if (tab === 'jugadores') {
       const pg = (p, k) => p.tot[k] / Math.max(p.gp, 1);
       table(body, [
@@ -669,7 +689,7 @@ function viewTennis() {
       let p = 1 / (1 + Math.pow(10, (b.elo - a.elo) / 400));
       if (bo === 5) { let s = 0.5; for (let i = 0; i < 40; i++) { const f = s * s * (3 - 2 * s) - p; s -= f / (6 * s * (1 - s) + 1e-9); s = Math.min(0.99, Math.max(0.01, s)); } p = s ** 3 * (10 - 15 * s + 6 * s * s); }
       $('#mu').innerHTML = `<div class="bar3"><div style="flex:${p}"></div><div style="flex:0"></div><div style="flex:${1 - p}"></div></div>
-        <div class="bar3-l"><span>${esc(a.n)} ${pc(p, 1)} <span class="muted">(cuota justa ${f2(1 / p)})</span></span><span>${esc(b.n)} ${pc(1 - p, 1)} <span class="muted">(${f2(1 / (1 - p))})</span></span></div>
+        <div class="bar3-l"><span>${esc(a.n)} ${pc(p, 1)} <span class="muted">(bet365 ≈ ${f2(estB365({ p, kind: 'team', cat: 'Ganador' }))})</span></span><span>${esc(b.n)} ${pc(1 - p, 1)} <span class="muted">(≈ ${f2(estB365({ p: 1 - p, kind: 'team', cat: 'Ganador' }))})</span></span></div>
         <div class="grid g2" style="margin-top:12px">${[a, b].map((x) => `<div class="muted small">Elo ${x.elo} · ${x.w}-${x.m - x.w} (${pc(x.wp)}) · juegos ganados ${pc(x.gw, 1)} · tie-break/set ${pc(x.tb)} · set decisivo ${x.dec != null ? pc(x.dec) : '—'}</div>`).join('')}</div>`;
     };
     ['#pa', '#pb', '#bo'].forEach((s) => $(s).onchange = mu); mu();
@@ -691,7 +711,7 @@ const MULTS = [1.2, 1.25, 1.35, 1.5, 2, 2.5, 3];
 function planLadder(cfg, overrides, exclude = new Set()) {
   const now = NOW();
   const pool = D.picks.filter((p) => cfg.sports.includes(p.sport) && p.p >= cfg.minP && new Date(p.date) > now + 5 * 60e3 && !exclude.has(pickKey(p)))
-    .map((p) => { const real = overrides[pickKey(p)] || p.odds; const o = real || +(p.fair * (1 - cfg.margin / 100)).toFixed(2); return { ...p, o, real: !!real }; })
+    .map((p) => { const real = overrides[pickKey(p)] || p.odds; const o = real || estB365(p); return { ...p, o, real: !!real }; })
     .filter((p) => p.o > 1.01);
   const used = new Set(); const steps = []; let bank = cfg.start; let t = now; let cum = 1;
   while (bank < cfg.target - 0.005 && steps.length < 30) {
@@ -805,25 +825,25 @@ function viewTop() {
   const up = upcomingPicks().filter((p) => new Date(p.date) > NOW() + 5 * 60e3 && new Date(p.date) < NOW() + 72 * 3600e3);
   // 1) Fijas: modelo alto + historial casi perfecto + cuota que aún paga algo (≥ 1,12 justa)
   const seen = new Set();
-  const fijas = up.filter((p) => { const h = histRate(p.hist); return p.kind === 'player' && h && h.n >= 8 && h.r >= 0.9 && p.p >= 0.78 && p.fair >= 1.12; })
-    .map((p) => ({ ...p, score: p.p * 0.6 + histRate(p.hist).r * 0.4 + Math.min(0.1, (p.fair - 1.12) * 0.3) }))
+  const fijas = up.filter((p) => { const h = histRate(p.hist); return p.kind === 'player' && h && h.n >= 8 && h.r >= 0.9 && p.p >= 0.78 && legOdds(p) >= 1.08; })
+    .map((p) => ({ ...p, score: p.p * 0.6 + histRate(p.hist).r * 0.4 + Math.min(0.1, (legOdds(p) - 1.08) * 0.3) }))
     .sort((a, b) => b.score - a.score).filter((p) => (seen.has(p.who) ? false : seen.add(p.who))).slice(0, 12);
   // 2) Valor: la casa paga más de lo que debería según nuestro modelo + el mercado
   const valor = up.filter((p) => p.edge != null && p.edge >= 0.04 && p.p >= 0.45).sort((a, b) => b.edge - a.edge).slice(0, 6);
   // 3) Partido: mercados de equipo con ≥ 85 % y cuota justa ≥ 1,10
   const seenE = new Set();
-  const partido = up.filter((p) => p.kind === 'team' && p.p >= 0.85 && p.fair >= 1.1 && !/exacto/i.test(p.lab)).sort((a, b) => b.p - a.p).filter((p) => (seenE.has(p.eid) ? false : seenE.add(p.eid))).slice(0, 6);
+  const partido = up.filter((p) => p.kind === 'team' && p.p >= 0.85 && legOdds(p) >= 1.06 && !/exacto/i.test(p.lab)).sort((a, b) => b.p - a.p).filter((p) => (seenE.has(p.eid) ? false : seenE.add(p.eid))).slice(0, 6);
   const combi = bestCombos({ pool: poolFrom(fijas), k: 3, minP: 0.5, n: 1 })[0];
   const why = (p) => { const h = histRate(p.hist); return [h ? `Cumplió <b>${p.hist}</b> en sus últimos partidos` : '', p.mean != null ? `media prevista <b>${p.mean}</b> frente a la línea ${p.line}` : '', esc(p.note || '')].filter(Boolean).join(' · '); };
   const topCard = (p, i) => `<div class="top-card"><div class="top-n">${i + 1}</div>${pickCard(p)}<div class="why">💡 ${why(p)}</div></div>`;
   app.innerHTML = `<section class="hero"><div><span class="badge gold">Próximas 72 horas</span><h1 style="margin-top:12px">🔥 Apuestas top</h1>
     <p>Las que no deberías dejar pasar según los datos: alta probabilidad, historial casi perfecto y una cuota que todavía paga algo. Se recalculan solas con cada actualización.</p></div></section>
     ${combi ? `<section class="sec"><div class="sec-h"><h2>⭐ La combi top del día</h2></div><div style="max-width:620px">${comboCard(combi, 'Tres fijas juntas')}</div></section>` : ''}
-    <section class="sec"><div class="sec-h"><div><h2>🎯 Las fijas</h2><div class="muted small">Probabilidad ≥ 78 %, cumplida en 9 o 10 de sus últimos partidos y cuota justa de 1,12 o más. Una por jugador.</div></div></div>
+    <section class="sec"><div class="sec-h"><div><h2>🎯 Las fijas</h2><div class="muted small">Probabilidad ≥ 78 %, cumplida en 9 o 10 de sus últimos partidos y cuota de bet365 de 1,08 o más. Una por jugador.</div></div></div>
       <div class="picks" id="tf">${fijas.map(topCard).join('') || '<div class="empty">Ahora mismo ninguna cumple los tres requisitos.</div>'}</div></section>
     <section class="sec"><div class="sec-h"><div><h2>💰 Valor frente a la casa</h2><div class="muted small">Cuotas reales de DraftKings que pagan más de lo que dicen nuestros datos (diferencia ≥ 4 %).</div></div></div>
       <div class="picks" id="tv">${valor.map(pickCard).join('') || '<div class="empty">Sin diferencias claras con la casa ahora mismo.</div>'}</div></section>
-    <section class="sec"><div class="sec-h"><div><h2>🛡️ Mercados de partido muy probables</h2><div class="muted small">Probabilidad ≥ 85 % con cuota justa de 1,10 o más. Uno por partido.</div></div></div>
+    <section class="sec"><div class="sec-h"><div><h2>🛡️ Mercados de partido muy probables</h2><div class="muted small">Probabilidad ≥ 85 % con cuota de bet365 de 1,06 o más. Uno por partido.</div></div></div>
       <div class="picks" id="tp2">${partido.map(pickCard).join('') || '<div class="empty">Nada ahora mismo.</div>'}</div></section>`;
   ['#tf', '#tv', '#tp2'].forEach((s) => bindPickClicks($(s)));
 }
@@ -915,7 +935,7 @@ function viewBuilder() {
         <div class="muted small" id="bmsg" style="margin-top:6px"></div>`
       : '<p class="muted">Aún no has añadido nada. Pulsa <b>+</b> en cualquier selección.</p>'}
       ${gone ? `<p class="muted small">${gone} selección(es) ya no están disponibles (el partido empezó) y se han quitado.</p>` : ''}
-      <p class="muted small" style="margin-top:10px">Las cuotas sin casa son estimadas (cuota justa menos ${MARGIN()}%). Escribe la cuota real de tu casa en cada selección.</p>`;
+      <p class="muted small" style="margin-top:10px">Las cuotas con "≈" son estimaciones de bet365. Escribe la cuota real de bet365 en cada selección y se recalcula todo.</p>`;
     if (gone) { SLIP = SLIP.filter((s) => PICK_BY_KEY[s.k]); store.set('slip', SLIP); }
     $('#slip').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { toggleSlip(b.dataset.rm); slip(); results(); });
     $('#slip').querySelectorAll('[data-ok]').forEach((i) => i.onchange = () => { const s = SLIP.find((x) => x.k === i.dataset.ok); if (s) { s.o = +i.value > 1 ? +i.value : undefined; store.set('slip', SLIP); slip(); } });
@@ -960,18 +980,16 @@ function viewLadder() {
           <div class="fld"><label>Multiplicar por paso</label><select id="lMult">${MULTS.map((m) => `<option ${m === C().mult ? 'selected' : ''} value="${m}">×${String(m).replace('.', ',')}</option>`).join('')}</select></div>
           <div class="fld"><label>Selecciones máx. por paso</label><select id="lLegs">${[1, 2, 3, 4].map((m) => `<option ${m === C().legs ? 'selected' : ''} value="${m}">${m}</option>`).join('')}</select></div>
           <div class="fld"><label>Probabilidad mínima por selección</label><select id="lMin">${[0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95].map((m) => `<option ${m === C().minP ? 'selected' : ''} value="${m}">${pc(m)}</option>`).join('')}</select></div>
-          <div class="fld"><label>Margen de la casa (%)</label><input type="number" id="lMargin" min="0" max="20" step="1" value="${cfg.margin}"></div>
           <div class="fld" style="grid-column:1/-1"><label>Deportes</label><div style="display:flex;gap:6px;flex-wrap:wrap">${SPORTS.map((s) => `<button class="chip ${cfg.sports.includes(s) ? 'on' : ''}" data-sp="${s}">${SPORT[s].ic} ${SPORT[s].n}</button>`).join('')}</div></div>
         </div><div id="lcmp"></div></details>
     </div>
     <div id="lout"></div>`;
-  const save = () => { store.set('lad3', cfg); store.set('margin', cfg.margin); compute(); };
+  const save = () => { store.set('lad3', cfg); compute(); };
   $('#lStart').onchange = () => { cfg.start = Math.max(1, +$('#lStart').value || 5); save(); };
   $('#lTarget').onchange = () => { cfg.target = Math.max(cfg.start * 1.1, +$('#lTarget').value || 10); save(); };
   app.querySelectorAll('[data-risk]').forEach((b) => b.onclick = () => { cfg.risk = b.dataset.risk; cfg.adv = null; app.querySelectorAll('[data-risk]').forEach((x) => x.classList.toggle('on', x === b)); const r = RISK[cfg.risk]; $('#lMult').value = r.mult; $('#lLegs').value = r.legs; $('#lMin').value = r.minP; save(); });
   const advChange = () => { cfg.adv = { mult: +$('#lMult').value, legs: +$('#lLegs').value, minP: +$('#lMin').value }; app.querySelectorAll('[data-risk]').forEach((x) => x.classList.remove('on')); save(); };
   ['#lMult', '#lLegs', '#lMin'].forEach((s) => $(s).onchange = advChange);
-  $('#lMargin').onchange = () => { cfg.margin = Math.min(20, Math.max(0, +$('#lMargin').value || 0)); save(); };
   app.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { const s = b.dataset.sp; cfg.sports = cfg.sports.includes(s) ? cfg.sports.filter((x) => x !== s) : [...cfg.sports, s]; b.classList.toggle('on'); save(); });
 
   function compute() {
@@ -1012,7 +1030,7 @@ function viewLadder() {
         </div>`; }).join('')}
         <div class="step goal"><div class="step-n">🏁</div><div><div class="step-t">¡Objetivo! Terminas con <b style="color:var(--acc)">${pl.finalBank.toFixed(2)} €</b></div><div class="muted small">Si fallas cualquier paso, pierdes lo que apostaste en ese paso.</div></div></div>
       </div>
-      <p class="muted small" style="margin-top:12px">Las cuotas "aprox." las estimamos quitando un ${cfg.margin}% de margen a la cuota justa. Si tu casa paga otra, escríbela y el plan se recalcula.</p>`;
+      <p class="muted small" style="margin-top:12px">Las cuotas "aprox." son estimaciones de lo que paga bet365. Si bet365 te paga otra, escríbela y el plan se recalcula.</p>`;
     $('#lout').querySelectorAll('[data-opt]').forEach((b) => b.onclick = () => { opt = +b.dataset.opt; compute(); });
     $('#lout').querySelectorAll('input[data-key]').forEach((inp) => inp.onchange = () => { const v = +inp.value; if (v > 1) overrides[inp.dataset.key] = v; else delete overrides[inp.dataset.key]; store.set('ladOdds', overrides); compute(); });
     $('#lout').querySelectorAll('input[data-done]').forEach((cb) => cb.onchange = () => { if (cb.checked) done[cb.dataset.done] = 1; else delete done[cb.dataset.done]; store.set('ladDone', done); compute(); });
@@ -1026,7 +1044,7 @@ function viewMethod() {
   <div class="prose">
     <h3>De dónde salen los datos</h3>
     <ul>
-      <li><b>Fútbol</b> (LaLiga, Premier, Serie A, Bundesliga, Ligue 1): la ficha de cada partido de la temporada en ESPN, con estadísticas individuales (goles, asistencias, remates, a puerta, faltas cometidas y recibidas, fueras de juego, tarjetas y paradas), de equipo (posesión, pases, centros, entradas, intercepciones, despejes, córners) y el marcador al descanso.</li>
+      <li><b>Fútbol</b>, 24 competiciones: LaLiga, Premier, Serie A, Bundesliga y Ligue 1; Champions, Europa League, Conference y Copa del Rey; LaLiga Hypermotion, Championship, Serie B y 2. Bundesliga; Portugal, Países Bajos, Bélgica, Turquía, Escocia, Grecia, Austria y Dinamarca; Liga MX, Brasileirão y Argentina. En las copas, cada equipo se analiza con sus partidos de copa y de liga juntos. Las estadísticas de fútbol de ESPN parecen proceder de Opta, la misma fuente con la que bet365 liquida los mercados de jugador (tiros, faltas, tarjetas, entradas), así que se cuentan con el mismo criterio. Las entradas de cada jugador se piden aparte para los titulares de los partidos de los próximos 3 días. la ficha de cada partido de la temporada en ESPN, con estadísticas individuales (goles, asistencias, remates, a puerta, faltas cometidas y recibidas, fueras de juego, tarjetas y paradas), de equipo (posesión, pases, centros, entradas, intercepciones, despejes, córners) y el marcador al descanso.</li>
       <li><b>Contexto</b>: clasificación, últimos 5 partidos en <i>todas</i> las competiciones (Champions, Europa League, copas…), días de descanso y partidos en 8 días, cara a cara, estadio, noticias, parte de lesiones (NBA) y predictor de ESPN. En fútbol, los jugadores que aparecen lesionados en las noticias se excluyen.</li>
       <li><b>NBA</b>: box score completo de cada partido, parte de lesiones y cuotas de DraftKings publicadas en ESPN.</li>
       <li><b>MLB</b>: game logs oficiales de la MLB Stats API, clasificación (carreras anotadas y permitidas) y abridores probables.</li>
@@ -1045,7 +1063,7 @@ function viewMethod() {
     <h3>Solo apuestas de bet365</h3>
     <p>Con el botón <b>bet365</b> de la cabecera encendido (viene así por defecto), la web solo enseña mercados que bet365 ofrece, y cada selección dice dónde encontrarla, por ejemplo <i>bet365 › Crear apuesta › Jugador › Tiros a puerta · 1 o más (Más de 0,5)</i>. Se ocultan los que bet365 no tiene: fueras de juego, faltas del equipo, tiros libres y pérdidas en la NBA, sacks y pérdidas del equipo en la NFL, etc. Los mercados de jugador suelen estar en la pestaña <b>Crear apuesta</b> del partido; en ligas y partidos menores puede faltar alguno. La cuota la pone bet365: escribe la real en "Crea tu apuesta" o en la Escalera y se recalcula todo.</p>
     <h3>Apuestas top</h3>
-    <p>Una <b>fija</b> exige tres cosas a la vez: probabilidad del modelo ≥ 78 %, haberse cumplido en al menos 9 de cada 10 de sus últimos partidos (con 8 o más partidos de muestra) y una cuota justa de 1,12 o más, para que pague algo. Se elige una por jugador. El apartado de <b>valor</b> muestra cuotas reales que pagan al menos un 4 % más de lo que dicen los datos.</p>
+    <p>Una <b>fija</b> exige tres cosas a la vez: probabilidad del modelo ≥ 78 %, haberse cumplido en al menos 9 de cada 10 de sus últimos partidos (con 8 o más partidos de muestra) y una cuota de bet365 de 1,08 o más, para que pague algo. Se elige una por jugador. El apartado de <b>valor</b> muestra cuotas reales que pagan al menos un 4 % más de lo que dicen los datos.</p>
     <h3>Del dato a la probabilidad</h3>
     <ul>
       <li><b>Media reciente ponderada</b>, <b>ajuste por rival</b> (qué concede cada defensa en cada estadística), <b>localía</b>, <b>minutos y titularidad</b>, <b>back-to-back</b> y <b>bajas</b>.</li>

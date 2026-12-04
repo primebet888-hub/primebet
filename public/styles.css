@@ -289,3 +289,6 @@ nav a,.nav-dd>button{white-space:nowrap}
 .bf-foot .btn-ghost{width:auto;margin:0;padding:6px 12px}
 .b-o{font:600 13px var(--mono);color:var(--tx2);min-width:44px;text-align:right}
 @media (max-width:900px){ .bf{grid-template-columns:repeat(2,1fr)} }
+.lg-sel{display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap}
+.lg-sel label{font-weight:600;color:var(--tx2);font-size:13px}
+.lg-sel select{min-width:260px;max-width:100%;padding:9px 12px;font-size:14px}
