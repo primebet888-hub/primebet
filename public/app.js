@@ -723,10 +723,12 @@ function planLadder(cfg, overrides, exclude = new Set()) {
       const cand = pool.filter((p) => !used.has(pickKey(p)) && new Date(p.date) >= t && new Date(p.date) <= t + hours * 3600e3)
         .sort((a, b) => b.p * b.o - a.p * a.o || b.p - a.p).slice(0, 45);
       const n = cand.length;
+      const minO = Math.max(1.04, 1 + (need - 1) * 0.8);
       const consider = (combo) => {
-        const po = combo.reduce((s, c) => s * c.o, 1); if (po < need) return;
+        const po = combo.reduce((s, c) => s * c.o, 1); if (po < minO) return;
         const pp = combo.reduce((s, c) => s * c.p, 1);
-        if (!best || pp > best.p + 1e-9 || (Math.abs(pp - best.p) < 1e-9 && po > best.o)) best = { legs: combo, p: pp, o: po };
+        const cost = -Math.log(pp) / Math.log(Math.min(po, need)); // probabilidad perdida por unidad de subida
+        if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) < 1e-9 && po > best.o)) best = { legs: combo, p: pp, o: po, cost };
       };
       for (let i = 0; i < n; i++) {
         consider([cand[i]]); if (cfg.legs < 2) continue;
@@ -745,7 +747,7 @@ function planLadder(cfg, overrides, exclude = new Set()) {
         for (const p of pool.filter((x) => !used.has(pickKey(x)) && new Date(x.date) >= t && new Date(x.date) <= t + hours * 3600e3).sort((x, y) => eff(y) - eff(x))) {
           if (legs.some((l) => l.eid === p.eid)) continue;
           legs.push(p); po *= p.o; pp *= p.p;
-          if (po >= need) { best = { legs, p: pp, o: po }; break; }
+          if (po >= need) { best = { legs, p: pp, o: po, cost: 0 }; break; }
           if (legs.length >= 15) break;
         }
       }
@@ -754,7 +756,7 @@ function planLadder(cfg, overrides, exclude = new Set()) {
     if (!best) { steps.push({ fail: true, bank, need }); break; }
     best.legs.forEach((l) => used.add(pickKey(l)));
     const goal = Math.min(cfg.target, bank * need); // escalón al que se quiere llegar
-    const stake = Math.min(bank, (goal - bank) / (best.o - 1)); // si aciertas: bank − stake + stake·cuota = goal
+    const stake = best.o >= goal / bank ? Math.min(bank, (goal - bank) / (best.o - 1)) : bank; // si aciertas: bank − stake + stake·cuota = goal
     const keep = bank - stake; const ret = keep + stake * best.o; cum *= best.p;
     steps.push({ ...best, stake, keep, ret, cum });
     bank = ret; t = Math.max(...best.legs.map((l) => new Date(l.date).getTime())) + 2.5 * 3600e3;
