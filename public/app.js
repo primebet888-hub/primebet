@@ -742,8 +742,10 @@ function planLadder(cfg, overrides, exclude = new Set()) {
     }
     if (!best) { steps.push({ fail: true, bank, need }); break; }
     best.legs.forEach((l) => used.add(pickKey(l)));
-    const stake = bank; const ret = stake * best.o; cum *= best.p;
-    steps.push({ ...best, stake, ret, cum });
+    const goal = Math.min(cfg.target, bank * need); // escalón al que se quiere llegar
+    const stake = Math.min(bank, (goal - bank) / (best.o - 1)); // si aciertas: bank − stake + stake·cuota = goal
+    const keep = bank - stake; const ret = keep + stake * best.o; cum *= best.p;
+    steps.push({ ...best, stake, keep, ret, cum });
     bank = ret; t = Math.max(...best.legs.map((l) => new Date(l.date).getTime())) + 2.5 * 3600e3;
   }
   const ok = steps.filter((s) => !s.fail);
@@ -972,7 +974,7 @@ function viewLadder() {
   const C = () => ({ start: cfg.start, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
   const DAYS = [[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, '1 semana'], [14, '2 semanas']];
   app.innerHTML = `<section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 Escalera</h1>
-    <p>La idea es simple: apuestas tu dinero, y si aciertas, <b>apuestas todo lo que has cobrado</b> en el siguiente paso. Así vas subiendo, paso a paso, hasta tu objetivo. Si fallas un paso, la escalera se acaba.</p></div></section>
+    <p>La idea es simple: en cada paso apuestas la cantidad justa para subir al siguiente escalón y guardas el resto. Así vas subiendo, paso a paso, hasta llegar <b>exactamente a tu objetivo</b>. Si fallas un paso, la escalera se acaba, pero conservas lo que tenías guardado.</p></div></section>
     <div class="card lad-easy">
       <div class="q"><span class="qn">1</span><div><b>¿Con cuánto empiezas?</b><div class="money"><input type="number" id="lStart" min="1" step="1" value="${cfg.start}"> €</div></div></div>
       <div class="q"><span class="qn">2</span><div><b>¿A cuánto quieres llegar?</b><div class="money"><input type="number" id="lTarget" min="2" step="1" value="${cfg.target}"> €</div></div></div>
@@ -1025,11 +1027,11 @@ function viewLadder() {
         <div class="stairs">${steps.map((s, i) => `<div class="stair" style="height:${18 + ((i + 1) / steps.length) * 82}%" title="Paso ${i + 1}"><span>${s.ret.toFixed(0)}€</span></div>`).join('')}</div>
       </div>
       <div class="tabs" style="margin-top:14px">${plans.map((p, i) => `<button class="chip ${i === opt ? 'on' : ''}" data-opt="${i}">Plan ${String.fromCharCode(65 + i)} · ${pc(p.pAll, 0)}</button>`).join('')}<span class="muted small" style="align-self:center">3 planes distintos, sin repetir selecciones</span></div>
-      <div class="howto"><b>Qué tienes que hacer:</b> son <b>${steps.length} pasos</b>. Empieza <b>${when(first.legs[0].date).toLowerCase()}</b> apostando <b>${cfg.start} €</b> al paso 1. Cuando lo ganes, apuesta todo lo cobrado al paso 2, y así hasta el final. Marca cada paso como ganado para no perderte.</div>
+      <div class="howto"><b>Qué tienes que hacer:</b> son <b>${steps.length} pasos</b>. Empieza <b>${when(first.legs[0].date).toLowerCase()}</b> apostando <b>${first.stake.toFixed(2)} €</b> al paso 1. En cada paso apuesta solo lo que te indica y guarda el resto. Marca cada paso como ganado para no perderte.</div>
       ${pl.failed ? '<div class="warn" style="margin:12px 0">En los días elegidos no hay partidos suficientes para llegar a tu objetivo. Elige más días o un riesgo más alto.</div>' : ''}
       <div class="steps">${steps.map((s, i) => { const isDone = !!done[doneKey(s)]; return `
         <div class="step ${isDone ? 'done' : ''}"><div class="step-n">${isDone ? '✓' : i + 1}</div>
-          <div style="min-width:0"><div class="step-t">Paso ${i + 1}: apuesta <b>${s.stake.toFixed(2)} €</b> → si aciertas cobras <b style="color:var(--acc)">${s.ret.toFixed(2)} €</b></div>
+          <div style="min-width:0"><div class="step-t">Paso ${i + 1}: apuesta <b>${s.stake.toFixed(2)} €</b>${s.keep > 0.009 ? ` <span class="muted small">(guarda ${s.keep.toFixed(2)} €)</span>` : ''} → si aciertas tendrás <b style="color:var(--acc)">${s.ret.toFixed(2)} €</b></div>
             <div class="muted small">${s.legs.length > 1 ? `Combinada de ${s.legs.length}: tienen que salir <b>todas</b>.` : 'Apuesta simple.'} Cuota ${f2(s.o)} · ${pc(s.p, 0)} de acertar este paso</div>
             <div class="legs">${s.legs.map((l) => `<div class="leg"><div style="min-width:0"><b>${SPORT[l.sport].ic} ${esc(l.who === 'Partido' ? l.match : l.who)}</b> — ${esc(l.lab)}<div class="muted small">${esc(l.who === 'Partido' ? l.league : l.match)} · ${when(l.date)} · ${pc(l.p)}</div>${b365Line(l)}</div>
               <label class="muted small" style="display:flex;align-items:center;gap:6px;white-space:nowrap" title="Escribe la cuota de tu casa">${l.real ? 'cuota' : 'cuota aprox.'}<input type="number" step="0.01" min="1.01" value="${f2(l.o)}" data-key="${esc(pickKey(l))}"></label></div>`).join('')}</div>
