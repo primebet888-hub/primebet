@@ -716,7 +716,7 @@ function planLadder(cfg, overrides, exclude = new Set()) {
     .map((p) => { const real = overrides[pickKey(p)] || p.odds; const o = real || estB365(p); return { ...p, o, real: !!real }; })
     .filter((p) => p.o > 1.01);
   const used = new Set(); const steps = []; let bank = cfg.start; let t = now; let cum = 1;
-  while (bank < cfg.target - 0.005 && steps.length < 30) {
+  while (bank < cfg.target * 0.95 && steps.length < 30) {
     const need = Math.max(1.05, Math.min(cfg.mult, cfg.target / bank));
     let best = null;
     for (const hours of [30, 54, 96, 168]) {
@@ -749,7 +749,9 @@ function planLadder(cfg, overrides, exclude = new Set()) {
     bank = ret; t = Math.max(...best.legs.map((l) => new Date(l.date).getTime())) + 2.5 * 3600e3;
   }
   const ok = steps.filter((s) => !s.fail);
-  return { steps, ok, used, finalBank: ok.length ? ok[ok.length - 1].ret : cfg.start, pAll: ok.length ? ok[ok.length - 1].cum : 0, failed: steps.some((s) => s.fail), avgP: ok.length ? Math.pow(ok[ok.length - 1].cum, 1 / ok.length) : 0 };
+  const finalBank = ok.length ? ok[ok.length - 1].ret : cfg.start;
+  // Aproximado: vale quedarse cerca del objetivo (≥ 80 %). "failed" solo si se queda lejos.
+  return { steps, ok, used, finalBank, pAll: ok.length ? ok[ok.length - 1].cum : 0, failed: steps.some((s) => s.fail) && finalBank < cfg.target * 0.8, approx: finalBank < cfg.target - 0.01, avgP: ok.length ? Math.pow(ok[ok.length - 1].cum, 1 / ok.length) : 0 };
 }
 // ================= MI APUESTA (estado compartido) =================
 let SLIP = store.get('slip', []); // [{ k: clave de selección, o: cuota escrita por el usuario }]
@@ -1005,8 +1007,9 @@ function viewLadder() {
     const c = C();
     const rp = Object.fromEntries(Object.keys(RISK).map((k) => [k, planLadder({ ...c, ...RISK[k] }, overrides)]));
     const okK = Object.keys(rp).filter((k) => rp[k].ok.length && !rp[k].failed);
-    const bestK = okK.sort((x, y) => rp[y].pAll - rp[x].pAll)[0];
-    app.querySelectorAll('[data-rp]').forEach((el) => { const pl = rp[el.dataset.rp]; el.innerHTML = !pl.ok.length || pl.failed ? 'No llega al objetivo en esos días' : `<b style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</b> de llegar · ${pl.ok.length} paso${pl.ok.length > 1 ? 's' : ''}${el.dataset.rp === bestK ? ' · <span class="tag">Recomendado</span>' : ''}`; });
+    const score = (k) => rp[k].pAll * Math.min(1, rp[k].finalBank / cfg.target); // probabilidad × lo cerca que deja del objetivo
+    const bestK = okK.sort((x, y) => score(y) - score(x))[0];
+    app.querySelectorAll('[data-rp]').forEach((el) => { const pl = rp[el.dataset.rp]; el.innerHTML = !pl.ok.length ? 'No hay apuestas suficientes en esos días' : pl.failed ? `Solo llega a ${pl.finalBank.toFixed(0)} € · ${pc(pl.pAll, 0)}` : `<b style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</b> de llegar a ${pl.approx ? '≈' : ''}${pl.finalBank.toFixed(0)} € · ${pl.ok.length} paso${pl.ok.length > 1 ? 's' : ''}${el.dataset.rp === bestK ? ' · <span class="tag">Recomendado</span>' : ''}`; });
     const plans = []; const excl = new Set();
     for (let i = 0; i < 3; i++) { const pl = planLadder(c, overrides, excl); if (!pl.ok.length) break; plans.push(pl); pl.used.forEach((k) => excl.add(k)); }
     $('#lcmp').innerHTML = `<h3 class="cat-h">Comparar multiplicadores</h3><div class="tbl-wrap"><table><thead><tr><th class="l">Por paso</th><th>Pasos</th><th>Acierto por paso</th><th>Probabilidad de llegar</th></tr></thead><tbody>
@@ -1022,7 +1025,7 @@ function viewLadder() {
     const doneKey = (s) => s.legs.map(pickKey).join('+');
     $('#lout').innerHTML = `
       <div class="lad-hero card">
-        <div class="lad-big"><div class="muted small">${pl.failed ? `Ojo: con los partidos publicados solo se llega hasta ${pl.finalBank.toFixed(2)} €. Probabilidad de llegar ahí` : `Probabilidad de llegar de ${cfg.start} € a ${pl.finalBank.toFixed(2)} €`}</div><div class="big-p" style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</div>
+        <div class="lad-big"><div class="muted small">${pl.failed ? `Ojo: en esos días solo se llega hasta ${pl.finalBank.toFixed(2)} € (tu objetivo: ${cfg.target} €). Probabilidad de llegar ahí` : pl.approx ? `Probabilidad de llegar de ${cfg.start} € a ${pl.finalBank.toFixed(2)} € (≈ tu objetivo de ${cfg.target} €)` : `Probabilidad de llegar de ${cfg.start} € a ${pl.finalBank.toFixed(2)} €`}</div><div class="big-p" style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</div>
           <div class="muted">De cada 10 personas que la intentan, <b style="color:var(--tx)">${pl.pAll >= 0.05 ? Math.round(pl.pAll * 10) : 'menos de 1'}</b> llegarían al final.</div></div>
         <div class="stairs">${steps.map((s, i) => `<div class="stair" style="height:${18 + ((i + 1) / steps.length) * 82}%" title="Paso ${i + 1}"><span>${s.ret.toFixed(0)}€</span></div>`).join('')}</div>
       </div>
@@ -1037,7 +1040,7 @@ function viewLadder() {
               <label class="muted small" style="display:flex;align-items:center;gap:6px;white-space:nowrap" title="Escribe la cuota de tu casa">${l.real ? 'cuota' : 'cuota aprox.'}<input type="number" step="0.01" min="1.01" value="${f2(l.o)}" data-key="${esc(pickKey(l))}"></label></div>`).join('')}</div>
             <label class="done-l"><input type="checkbox" data-done="${esc(doneKey(s))}" ${isDone ? 'checked' : ''}> Ya lo he ganado</label></div>
         </div>`; }).join('')}
-        <div class="step goal"><div class="step-n">🏁</div><div><div class="step-t">¡Objetivo! Terminas con <b style="color:var(--acc)">${pl.finalBank.toFixed(2)} €</b></div><div class="muted small">Si fallas cualquier paso, pierdes lo que apostaste en ese paso.</div></div></div>
+        <div class="step goal"><div class="step-n">🏁</div><div><div class="step-t">${pl.failed ? 'Final' : '¡Objetivo!'} Terminas con <b style="color:var(--acc)">${pl.finalBank.toFixed(2)} €</b>${pl.approx ? ` <span class="muted small">(tu objetivo: ${cfg.target} €)</span>` : ''}</div><div class="muted small">Si fallas cualquier paso, pierdes lo que apostaste en ese paso.</div></div></div>
       </div>
       <p class="muted small" style="margin-top:12px">Las cuotas "aprox." son estimaciones de lo que paga bet365. Si bet365 te paga otra, escríbela y el plan se recalcula.</p>`;
     $('#lout').querySelectorAll('[data-opt]').forEach((b) => b.onclick = () => { opt = +b.dataset.opt; compute(); });
