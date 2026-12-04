@@ -710,7 +710,9 @@ function viewTennis() {
 const MULTS = [1.2, 1.25, 1.35, 1.5, 2, 2.5, 3];
 function planLadder(cfg, overrides, exclude = new Set()) {
   const now = NOW();
-  const pool = D.picks.filter((p) => cfg.sports.includes(p.sport) && p.p >= cfg.minP && new Date(p.date) > now + 5 * 60e3 && !exclude.has(pickKey(p)))
+  // Horizonte: hasta el final del último día elegido (1 = solo hoy)
+  const endD = new Date(); endD.setHours(23, 59, 59, 999); endD.setDate(endD.getDate() + (cfg.days || 30) - 1);
+  const pool = D.picks.filter((p) => cfg.sports.includes(p.sport) && p.p >= cfg.minP && new Date(p.date) > now + 5 * 60e3 && new Date(p.date) <= endD && !exclude.has(pickKey(p)))
     .map((p) => { const real = overrides[pickKey(p)] || p.odds; const o = real || estB365(p); return { ...p, o, real: !!real }; })
     .filter((p) => p.o > 1.01);
   const used = new Set(); const steps = []; let bank = cfg.start; let t = now; let cum = 1;
@@ -963,11 +965,12 @@ const RISK = {
   atrevido: { mult: 2, legs: 3, minP: 0.7, ic: '🚀', n: 'Atrevido', d: 'Doblas en cada paso: menos pasos, pero cada uno es más difícil.' },
 };
 function viewLadder() {
-  const cfg = store.get('lad3', { start: 5, target: 20, risk: 'prudente', margin: 7, sports: [...SPORTS], adv: null });
+  const cfg = { days: 3, ...store.get('lad3', { start: 5, target: 20, risk: 'prudente', margin: 7, sports: [...SPORTS], adv: null }) };
   const overrides = store.get('ladOdds', {});
   const done = store.get('ladDone', {}); // pasos marcados como ganados
   let opt = 0;
-  const C = () => ({ start: cfg.start, target: cfg.target, margin: cfg.margin, sports: cfg.sports, ...(cfg.adv || RISK[cfg.risk]) });
+  const C = () => ({ start: cfg.start, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
+  const DAYS = [[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, '1 semana'], [14, '2 semanas']];
   app.innerHTML = `<section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 Escalera</h1>
     <p>La idea es simple: apuestas tu dinero, y si aciertas, <b>apuestas todo lo que has cobrado</b> en el siguiente paso. Así vas subiendo, paso a paso, hasta tu objetivo. Si fallas un paso, la escalera se acaba.</p></div></section>
     <div class="card lad-easy">
@@ -975,6 +978,9 @@ function viewLadder() {
       <div class="q"><span class="qn">2</span><div><b>¿A cuánto quieres llegar?</b><div class="money"><input type="number" id="lTarget" min="2" step="1" value="${cfg.target}"> €</div></div></div>
       <div class="q"><span class="qn">3</span><div style="flex:1"><b>¿Cuánto riesgo quieres en cada paso?</b>
         <div class="risk">${Object.entries(RISK).map(([k, r]) => `<button class="risk-b ${!cfg.adv && cfg.risk === k ? 'on' : ''}" data-risk="${k}"><span>${r.ic}</span><b>${r.n}</b><small>${r.d}</small><em class="risk-p" data-rp="${k}"></em></button>`).join('')}</div></div></div>
+      <div class="q"><span class="qn">4</span><div style="flex:1"><b>¿En cuántos días quieres completar la escalera?</b>
+        <div class="days">${DAYS.map(([d, n]) => `<button class="chip ${cfg.days === d ? 'on' : ''}" data-days="${d}">${n}</button>`).join('')}</div>
+        <div class="muted small" style="margin-top:6px">Con más días hay más partidos para elegir y los pasos pueden ser más seguros, pero tardas más en terminar.</div></div></div>
       <details class="adv" ${cfg.adv ? 'open' : ''}><summary>Opciones avanzadas</summary>
         <div class="lad-form" style="margin-top:12px">
           <div class="fld"><label>Multiplicar por paso</label><select id="lMult">${MULTS.map((m) => `<option ${m === C().mult ? 'selected' : ''} value="${m}">×${String(m).replace('.', ',')}</option>`).join('')}</select></div>
@@ -987,6 +993,7 @@ function viewLadder() {
   const save = () => { store.set('lad3', cfg); compute(); };
   $('#lStart').onchange = () => { cfg.start = Math.max(1, +$('#lStart').value || 5); save(); };
   $('#lTarget').onchange = () => { cfg.target = Math.max(cfg.start * 1.1, +$('#lTarget').value || 10); save(); };
+  app.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { cfg.days = +b.dataset.days; app.querySelectorAll('[data-days]').forEach((x) => x.classList.toggle('on', x === b)); save(); });
   app.querySelectorAll('[data-risk]').forEach((b) => b.onclick = () => { cfg.risk = b.dataset.risk; cfg.adv = null; app.querySelectorAll('[data-risk]').forEach((x) => x.classList.toggle('on', x === b)); const r = RISK[cfg.risk]; $('#lMult').value = r.mult; $('#lLegs').value = r.legs; $('#lMin').value = r.minP; save(); });
   const advChange = () => { cfg.adv = { mult: +$('#lMult').value, legs: +$('#lLegs').value, minP: +$('#lMin').value }; app.querySelectorAll('[data-risk]').forEach((x) => x.classList.remove('on')); save(); };
   ['#lMult', '#lLegs', '#lMin'].forEach((s) => $(s).onchange = advChange);
@@ -997,7 +1004,7 @@ function viewLadder() {
     const rp = Object.fromEntries(Object.keys(RISK).map((k) => [k, planLadder({ ...c, ...RISK[k] }, overrides)]));
     const okK = Object.keys(rp).filter((k) => rp[k].ok.length && !rp[k].failed);
     const bestK = okK.sort((x, y) => rp[y].pAll - rp[x].pAll)[0];
-    app.querySelectorAll('[data-rp]').forEach((el) => { const pl = rp[el.dataset.rp]; el.innerHTML = !pl.ok.length || pl.failed ? 'Hoy no llega al objetivo (faltan partidos)' : `<b style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</b> de llegar · ${pl.ok.length} paso${pl.ok.length > 1 ? 's' : ''}${el.dataset.rp === bestK ? ' · <span class="tag">Recomendado</span>' : ''}`; });
+    app.querySelectorAll('[data-rp]').forEach((el) => { const pl = rp[el.dataset.rp]; el.innerHTML = !pl.ok.length || pl.failed ? 'No llega al objetivo en esos días' : `<b style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</b> de llegar · ${pl.ok.length} paso${pl.ok.length > 1 ? 's' : ''}${el.dataset.rp === bestK ? ' · <span class="tag">Recomendado</span>' : ''}`; });
     const plans = []; const excl = new Set();
     for (let i = 0; i < 3; i++) { const pl = planLadder(c, overrides, excl); if (!pl.ok.length) break; plans.push(pl); pl.used.forEach((k) => excl.add(k)); }
     $('#lcmp').innerHTML = `<h3 class="cat-h">Comparar multiplicadores</h3><div class="tbl-wrap"><table><thead><tr><th class="l">Por paso</th><th>Pasos</th><th>Acierto por paso</th><th>Probabilidad de llegar</th></tr></thead><tbody>
@@ -1019,7 +1026,7 @@ function viewLadder() {
       </div>
       <div class="tabs" style="margin-top:14px">${plans.map((p, i) => `<button class="chip ${i === opt ? 'on' : ''}" data-opt="${i}">Plan ${String.fromCharCode(65 + i)} · ${pc(p.pAll, 0)}</button>`).join('')}<span class="muted small" style="align-self:center">3 planes distintos, sin repetir selecciones</span></div>
       <div class="howto"><b>Qué tienes que hacer:</b> son <b>${steps.length} pasos</b>. Empieza <b>${when(first.legs[0].date).toLowerCase()}</b> apostando <b>${cfg.start} €</b> al paso 1. Cuando lo ganes, apuesta todo lo cobrado al paso 2, y así hasta el final. Marca cada paso como ganado para no perderte.</div>
-      ${pl.failed ? '<div class="warn" style="margin:12px 0">Aún no hay partidos programados para llegar exactamente a tu objetivo: la escalera se completará cuando se publiquen más partidos.</div>' : ''}
+      ${pl.failed ? '<div class="warn" style="margin:12px 0">En los días elegidos no hay partidos suficientes para llegar a tu objetivo. Elige más días o un riesgo más alto.</div>' : ''}
       <div class="steps">${steps.map((s, i) => { const isDone = !!done[doneKey(s)]; return `
         <div class="step ${isDone ? 'done' : ''}"><div class="step-n">${isDone ? '✓' : i + 1}</div>
           <div style="min-width:0"><div class="step-t">Paso ${i + 1}: apuesta <b>${s.stake.toFixed(2)} €</b> → si aciertas cobras <b style="color:var(--acc)">${s.ret.toFixed(2)} €</b></div>
