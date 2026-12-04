@@ -31,6 +31,128 @@ const legOdds = (p) => p.odds || Math.max(1.01, +(p.fair * (1 - MARGIN() / 100))
 const pickKey = (p) => p.eid + '|' + p.who + '|' + p.lab;
 
 // ---------- Índices (se reconstruyen al llegar datos nuevos) ----------
+// ---------- bet365: qué mercados se pueden apostar y dónde están ----------
+// Reglas en orden: [deporte ('*' = todos), tipo ('player' | 'team' | '*'), regex sobre "categoría | etiqueta", ruta en bet365 o null si no existe].
+// Basado en el catálogo habitual de bet365.es; en partidos menores puede faltar algún mercado de jugador.
+const B365_RULES = [
+  // ---- Fútbol ----
+  ['football', 'player', /Fueras de juego/, null],
+  ['football', 'player', /Goleador \| Marca gol/, 'Goleadores › En cualquier momento'],
+  ['football', 'player', /Gol o asistencia/, 'Crear apuesta › Jugador › Marcará o asistirá'],
+  ['football', 'player', /^Asistencias/, 'Crear apuesta › Jugador › Asistencias'],
+  ['football', 'player', /^Remates a puerta/, 'Crear apuesta › Jugador › Tiros a puerta'],
+  ['football', 'player', /^Remates/, 'Crear apuesta › Jugador › Tiros'],
+  ['football', 'player', /^Faltas recibidas/, 'Crear apuesta › Jugador › Faltas recibidas'],
+  ['football', 'player', /^Faltas/, 'Crear apuesta › Jugador › Faltas cometidas'],
+  ['football', 'player', /^Paradas/, 'Crear apuesta › Jugador › Paradas del portero'],
+  ['football', 'player', /^Tarjetas/, 'Tarjetas › Jugador recibe tarjeta'],
+  ['football', 'player', /Doblete|2\+ goles/, 'Goleadores › Marcará 2 o más'],
+  ['football', 'team', /^Resultado exacto/, 'Partido › Resultado correcto'],
+  ['football', 'team', /^Resultado/, 'Partido › Resultado final'],
+  ['football', 'team', /^Doble oportunidad/, 'Partido › Doble oportunidad'],
+  ['football', 'team', /^Empate anula/, 'Partido › Apuesta sin empate'],
+  ['football', 'team', /^Hándicap/, 'Asiáticos › Hándicap asiático'],
+  ['football', 'team', /^Goles por equipo/, 'Goles › Goles del equipo Más/Menos'],
+  ['football', 'team', /^Goles/, 'Goles › Goles Más/Menos'],
+  ['football', 'team', /Ambos marcan y/, 'Goles › Ambos marcan y Más/Menos 2,5'],
+  ['football', 'team', /^Ambos marcan/, 'Goles › Ambos equipos marcarán'],
+  ['football', 'team', /^Portería a cero|sin encajar/, 'Goles › Portería a cero / Ganar sin encajar'],
+  ['football', 'team', /Descanso: gana/, 'Mitades › Resultado al descanso'],
+  ['football', 'team', /^1ª parte/, 'Mitades › 1ª parte Goles Más/Menos'],
+  ['football', 'team', /^2ª parte/, 'Mitades › 2ª parte Goles Más/Menos'],
+  ['football', 'team', /Más córners:/, 'Córners › Equipo con más córners'],
+  ['football', 'team', /^Córners/, 'Córners › Córners del partido Más/Menos'],
+  ['football', 'team', /^Tarjetas/, 'Tarjetas › Número de tarjetas Más/Menos'],
+  ['football', 'team', /^Remates a puerta \(equipo\)/, 'Crear apuesta › Partido › Tiros a puerta'],
+  ['football', 'team', /^Remates \(equipo\)/, 'Crear apuesta › Partido › Tiros'],
+  ['football', 'team', /^(Faltas|Fueras de juego) \(equipo\)/, null],
+  // ---- NBA ----
+  ['nba', 'player', /Doble-doble/, 'Jugador › Doble-doble'],
+  ['nba', 'player', /^Puntos/, 'Jugador › Puntos'],
+  ['nba', 'player', /^Rebotes/, 'Jugador › Rebotes'],
+  ['nba', 'player', /^Asistencias/, 'Jugador › Asistencias'],
+  ['nba', 'player', /^Triples/, 'Jugador › Triples anotados'],
+  ['nba', 'player', /pts\+reb\+ast/, 'Jugador › Puntos, rebotes y asistencias'],
+  ['nba', 'player', /pts\+reb/, 'Jugador › Puntos y rebotes'],
+  ['nba', 'player', /pts\+ast/, 'Jugador › Puntos y asistencias'],
+  ['nba', 'player', /reb\+ast/, 'Jugador › Rebotes y asistencias'],
+  ['nba', 'player', /robos\+tapones/, 'Jugador › Robos y tapones'],
+  ['nba', 'player', /tapones/, 'Jugador › Tapones'],
+  ['nba', 'player', /robos/, 'Jugador › Robos'],
+  ['nba', 'player', /^(Pérdidas|Tiros)/, null],
+  ['nba', 'team', /^Ganador/, 'Partido › Línea de dinero'],
+  ['nba', 'team', /^Hándicap/, 'Partido › Hándicap alternativo'],
+  ['nba', 'team', /^Total puntos/, 'Partido › Total de puntos alternativo'],
+  ['nba', 'team', /^Puntos por equipo/, 'Equipos › Total de puntos del equipo'],
+  ['nba', 'team', /^1ª parte/, 'Mitades › 1ª parte'],
+  // ---- NFL ----
+  ['nfl', 'player', /intercepci/i, 'Jugador › Pase › Intercepciones lanzadas'],
+  ['nfl', 'player', /touchdowns? de pase|TD de pase|pases? de touchdown/i, 'Jugador › Pase › Touchdowns de pase'],
+  ['nfl', 'player', /yardas de pase/, 'Jugador › Pase › Yardas de pase'],
+  ['nfl', 'player', /pases completados/, 'Jugador › Pase › Pases completados'],
+  ['nfl', 'player', /intentos de pase/, 'Jugador › Pase › Intentos de pase'],
+  ['nfl', 'player', /carrera \+ recepción/, 'Jugador › Yardas de carrera + recepción'],
+  ['nfl', 'player', /carrera más larga/, 'Jugador › Carrera › Carrera más larga'],
+  ['nfl', 'player', /acarreos/, 'Jugador › Carrera › Intentos de carrera'],
+  ['nfl', 'player', /yardas de carrera/, 'Jugador › Carrera › Yardas de carrera'],
+  ['nfl', 'player', /recepción más larga/, 'Jugador › Recepción › Recepción más larga'],
+  ['nfl', 'player', /yardas de recepción/, 'Jugador › Recepción › Yardas de recepción'],
+  ['nfl', 'player', /recepciones/, 'Jugador › Recepción › Recepciones'],
+  ['nfl', 'player', /2\+ touchdowns/, 'Touchdowns › Anotará 2 o más'],
+  ['nfl', 'player', /^Touchdown/, 'Touchdowns › Anotará en cualquier momento'],
+  ['nfl', 'player', /placajes/, 'Jugador › Defensa › Placajes + asistencias'],
+  ['nfl', 'player', /sacks?/, 'Jugador › Defensa › Sacks'],
+  ['nfl', 'player', /field goals/, 'Jugador › Pateador › Field goals anotados'],
+  ['nfl', 'player', /^Pateador/, 'Jugador › Pateador › Puntos del pateador'],
+  ['nfl', 'team', /Hay puntos/, null],
+  ['nfl', 'team', /^(Pérdidas de balón|Sacks)/, null],
+  ['nfl', 'team', /^Ganador/, 'Partido › Línea de dinero'],
+  ['nfl', 'team', /^Hándicap/, 'Partido › Hándicap alternativo'],
+  ['nfl', 'team', /^Total puntos/, 'Partido › Total de puntos alternativo'],
+  ['nfl', 'team', /^Puntos por equipo/, 'Equipos › Total de puntos del equipo'],
+  ['nfl', 'team', /^1ª parte/, 'Mitades › 1ª parte'],
+  ['nfl', 'team', /^1er cuarto/, 'Cuartos › 1er cuarto'],
+  // ---- MLB ----
+  ['mlb', 'player', /Le ponchan|Base por bolas|Extra bases|Doble/, null],
+  ['mlb', 'player', /^Hits/, 'Bateador › Hits'],
+  ['mlb', 'player', /^Bases totales/, 'Bateador › Bases totales'],
+  ['mlb', 'player', /^Home runs/, 'Bateador › Home run'],
+  ['mlb', 'player', /Impulsa/, 'Bateador › Carreras impulsadas'],
+  ['mlb', 'player', /Anota carrera/, 'Bateador › Carreras anotadas'],
+  ['mlb', 'player', /H\+C\+CI/, 'Bateador › Hits + carreras + impulsadas'],
+  ['mlb', 'player', /^Ponches/, 'Lanzador › Ponches'],
+  ['mlb', 'player', /^Entradas|outs/i, 'Lanzador › Outs registrados'],
+  ['mlb', 'player', /carreras limpias/i, 'Lanzador › Carreras limpias permitidas'],
+  ['mlb', 'player', /hits permitidos/i, 'Lanzador › Hits permitidos'],
+  ['mlb', 'team', /^Ganador/, 'Partido › Línea de dinero'],
+  ['mlb', 'team', /^Run line/, 'Partido › Run line alternativo'],
+  ['mlb', 'team', /^Total carreras/, 'Partido › Total de carreras alternativo'],
+  ['mlb', 'team', /^Carreras por equipo/, 'Equipos › Total de carreras del equipo'],
+  // ---- Tenis ----
+  ['tennis', 'team', /^Ganador/, 'Partido › Ganador del partido'],
+  ['tennis', 'team', /gana al menos un set/, 'Sets › Hándicap de sets (+1,5)'],
+  ['tennis', 'team', /Se juegan 3 sets/, 'Sets › Total de sets Más de 2,5'],
+  ['tennis', 'team', /^(Sets|Resultado en sets)/, 'Sets › Resultado exacto en sets'],
+  ['tennis', 'team', /^Total juegos/, 'Juegos › Total de juegos'],
+];
+const B365_CACHE = new Map();
+function b365(p) {
+  const id = p.sport + '|' + p.kind + '|' + p.cat + '|' + p.lab;
+  if (B365_CACHE.has(id)) return B365_CACHE.get(id);
+  const s = `${p.cat || ''} | ${p.lab}`;
+  const r = B365_RULES.find(([sp, k, re]) => (sp === '*' || sp === p.sport) && (k === '*' || k === p.kind) && re.test(s));
+  const out = r ? r[3] : null;
+  B365_CACHE.set(id, out); return out;
+}
+// Cómo aparece la selección en bet365: "12+ pases" = "Más de 11,5" en las líneas Más/Menos
+function b365Sel(p) {
+  const m = /^(\d+)\+/.exec(p.lab); if (m) return `${m[1]} o más (Más de ${String(+m[1] - 0.5).replace('.', ',')})`;
+  const a = /^Al menos 1|^Recibe al menos 1|^Comete al menos 1/.exec(p.lab); if (a) return '1 o más (Más de 0,5)';
+  return '';
+}
+const B365_ON = () => store.get('b365', true);
+const b365Line = (p) => { const r = b365(p); if (!r) return ''; const s = b365Sel(p); return `<div class="b365">bet365 › ${esc(r)}${s ? ` · <b>${esc(s)}</b>` : ''}</div>`; };
+
 let fbPlayers, fbTeams, nbaPlayers, nflPlayers, nflTeams, PICK_BY_KEY, mlbPlayers, picksBy, picksByEvent, EVENTS, EVENT_BY_ID, totalPlayers, totalMatches;
 function buildIndex() {
   fbPlayers = {}; fbTeams = {};
@@ -48,8 +170,9 @@ function buildIndex() {
   EVENTS.sort((a, b) => a.date.localeCompare(b.date));
   EVENT_BY_ID = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
   // Rehidratar las selecciones compactadas
-  D.picks = D.picks.filter((p) => EVENT_BY_ID[p.eid]);
-  for (const p of D.picks) { const e = EVENT_BY_ID[p.eid]; p.match ??= e.title; p.league ??= e.league; p.date ??= e.date; p.fair ??= +(1 / Math.max(p.p, 0.01)).toFixed(2); p.who ??= 'Partido'; p.odds ??= null; }
+  D.allPicks ||= D.picks.filter((p) => EVENT_BY_ID[p.eid]);
+  D.picks = B365_ON() ? D.allPicks.filter((p) => b365(p)) : D.allPicks;
+  for (const p of D.allPicks) { const e = EVENT_BY_ID[p.eid]; p.match ??= e.title; p.league ??= e.league; p.date ??= e.date; p.fair ??= +(1 / Math.max(p.p, 0.01)).toFixed(2); p.who ??= 'Partido'; p.odds ??= null; }
   picksBy = {}; picksByEvent = {};
   PICK_BY_KEY = {};
   for (const p of D.picks) { if (p.pid) (picksBy[p.pid] ||= []).push(p); (picksByEvent[p.eid] ||= []).push(p); PICK_BY_KEY[pickKey(p)] = p; }
@@ -124,6 +247,7 @@ function pickCard(p) {
       <div class="who">${SPORT[p.sport].ic} ${esc(p.who === 'Partido' ? p.match : p.who)}</div>
       <div class="lab">${esc(p.lab)}</div>
       <div class="meta">${p.cat ? `<span class="tag">${esc(p.cat)}</span> ` : ''}${esc(p.who === 'Partido' ? p.league : p.match)} · ${when(p.date)}</div>
+      ${b365Line(p)}
     </div>
     <div class="pick-foot">
       <div><div class="odds">${odds}${edge}</div><div class="muted small">${p.hist ? `Cumplió ${p.hist} últimos` : esc(p.note || '')}</div></div>
@@ -723,7 +847,7 @@ function viewBuilder() {
     const list = upcomingPicks().filter((p) => new Date(p.date) > NOW() + 5 * 60e3 && (st.sport === 'all' || p.sport === st.sport) &&
       (!q || q.split(/\s+/).every((w) => (p.who + ' ' + p.match + ' ' + (p.team || '') + ' ' + p.lab + ' ' + (p.cat || '')).toLowerCase().includes(w))))
       .sort((a, b) => (q ? 0 : a.date.localeCompare(b.date)) || b.p - a.p);
-    $('#bres').innerHTML = list.slice(0, shown).map((p) => `<div class="b-row"><div style="min-width:0"><b>${SPORT[p.sport].ic} ${esc(p.who === 'Partido' ? p.match : p.who)}</b> — ${esc(p.lab)}<div class="muted small">${esc(p.who === 'Partido' ? p.league : p.match)} · ${when(p.date)}${p.hist ? ' · ' + p.hist : ''}</div></div>
+    $('#bres').innerHTML = list.slice(0, shown).map((p) => `<div class="b-row"><div style="min-width:0"><b>${SPORT[p.sport].ic} ${esc(p.who === 'Partido' ? p.match : p.who)}</b> — ${esc(p.lab)}<div class="muted small">${esc(p.who === 'Partido' ? p.league : p.match)} · ${when(p.date)}${p.hist ? ' · ' + p.hist : ''}</div>${b365Line(p)}</div>
       <span class="b-p" style="color:${pColor(p.p)}">${pc(p.p)}</span><button class="add ${inSlip(pickKey(p)) ? 'on' : ''}" data-add="${esc(pickKey(p))}">${inSlip(pickKey(p)) ? '✓' : '+'}</button></div>`).join('') +
       (list.length > shown ? `<button class="more" id="bmore">Ver más (${list.length - shown})</button>` : '') + (!list.length ? '<div class="empty">Sin resultados.</div>' : '');
     const m = $('#bmore'); if (m) m.onclick = () => { shown += 40; results(); };
@@ -737,7 +861,7 @@ function viewBuilder() {
     const sameMatch = legs.length !== new Set(legs.map((x) => x.p.eid)).size;
     const ev = P * O - 1;
     $('#slip').innerHTML = `<h3>Mi apuesta ${legs.length ? `<span class="muted small">(${legs.length} selección${legs.length > 1 ? 'es' : ''})</span>` : ''}</h3>
-      ${legs.length ? `<div class="legs">${legs.map((x) => `<div class="leg"><div style="min-width:0"><b>${SPORT[x.p.sport].ic} ${esc(x.p.who === 'Partido' ? x.p.match : x.p.who)}</b> — ${esc(x.p.lab)}<div class="muted small">${when(x.p.date)} · <span style="color:${pColor(x.p.p)}">${pc(x.p.p)}</span></div></div>
+      ${legs.length ? `<div class="legs">${legs.map((x) => `<div class="leg"><div style="min-width:0"><b>${SPORT[x.p.sport].ic} ${esc(x.p.who === 'Partido' ? x.p.match : x.p.who)}</b> — ${esc(x.p.lab)}<div class="muted small">${when(x.p.date)} · <span style="color:${pColor(x.p.p)}">${pc(x.p.p)}</span></div>${b365Line(x.p)}</div>
         <div class="leg-r"><input type="number" step="0.01" min="1.01" value="${f2(o(x))}" data-ok="${esc(x.k)}" title="Cuota (escribe la de tu casa)"><button class="x" data-rm="${esc(x.k)}" title="Quitar">×</button></div></div>`).join('')}</div>
         <div class="fld" style="margin-top:12px"><label>Apuesto (€)</label><input type="number" id="bstake" min="0.1" step="0.5" value="${st.stake}"></div>
         <div class="slip-sum">
@@ -746,7 +870,7 @@ function viewBuilder() {
           <div><span class="muted small">Cobrarías</span><b style="color:var(--acc)">${(st.stake * O).toFixed(2)} €</b></div>
         </div>
         <div class="muted small" style="margin-top:8px">${ev >= 0 ? `✅ Con estas cuotas la apuesta tiene <b>valor positivo</b> (+${pc(ev, 1)}).` : `De cada 10 veces que la hicieras, acertarías unas <b>${(P * 10).toFixed(1)}</b>. Con estas cuotas pierdes de media un ${pc(-ev, 1)} de lo apostado.`}</div>
-        ${sameMatch ? '<div class="warn" style="margin-top:10px">⚠️ Hay varias selecciones del <b>mismo partido</b>: están relacionadas y la probabilidad real puede ser distinta a la calculada. Muchas casas tampoco las dejan combinar.</div>' : ''}
+        ${sameMatch ? '<div class="warn" style="margin-top:10px">⚠️ Hay varias selecciones del <b>mismo partido</b>. En bet365 no se pueden meter en una combinada normal: entra en el partido y usa <b>Crear apuesta</b>, que sí lo permite y te da su propia cuota (suele ser más baja porque las selecciones están relacionadas).</div>' : ''}
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn" id="bshare">Copiar enlace para compartir</button><button class="btn-ghost" style="width:auto;margin:0" id="bclear">Vaciar</button></div>
         <div class="muted small" id="bmsg" style="margin-top:6px"></div>`
       : '<p class="muted">Aún no has añadido nada. Pulsa <b>+</b> en cualquier selección.</p>'}
@@ -838,7 +962,7 @@ function viewLadder() {
         <div class="step ${isDone ? 'done' : ''}"><div class="step-n">${isDone ? '✓' : i + 1}</div>
           <div style="min-width:0"><div class="step-t">Paso ${i + 1}: apuesta <b>${s.stake.toFixed(2)} €</b> → si aciertas cobras <b style="color:var(--acc)">${s.ret.toFixed(2)} €</b></div>
             <div class="muted small">${s.legs.length > 1 ? `Combinada de ${s.legs.length}: tienen que salir <b>todas</b>.` : 'Apuesta simple.'} Cuota ${f2(s.o)} · ${pc(s.p, 0)} de acertar este paso</div>
-            <div class="legs">${s.legs.map((l) => `<div class="leg"><div style="min-width:0"><b>${SPORT[l.sport].ic} ${esc(l.who === 'Partido' ? l.match : l.who)}</b> — ${esc(l.lab)}<div class="muted small">${esc(l.who === 'Partido' ? l.league : l.match)} · ${when(l.date)} · ${pc(l.p)}</div></div>
+            <div class="legs">${s.legs.map((l) => `<div class="leg"><div style="min-width:0"><b>${SPORT[l.sport].ic} ${esc(l.who === 'Partido' ? l.match : l.who)}</b> — ${esc(l.lab)}<div class="muted small">${esc(l.who === 'Partido' ? l.league : l.match)} · ${when(l.date)} · ${pc(l.p)}</div>${b365Line(l)}</div>
               <label class="muted small" style="display:flex;align-items:center;gap:6px;white-space:nowrap" title="Escribe la cuota de tu casa">${l.real ? 'cuota' : 'cuota aprox.'}<input type="number" step="0.01" min="1.01" value="${f2(l.o)}" data-key="${esc(pickKey(l))}"></label></div>`).join('')}</div>
             <label class="done-l"><input type="checkbox" data-done="${esc(doneKey(s))}" ${isDone ? 'checked' : ''}> Ya lo he ganado</label></div>
         </div>`; }).join('')}
@@ -874,6 +998,8 @@ function viewMethod() {
       <li><b>Tenis</b>: ganador, resultado en sets, gana al menos un set, se juegan 3 sets y total de juegos.</li>
       <li><b>NFL</b>: ganador, hándicaps y totales alternativos, puntos por equipo, 1ª parte, 1er cuarto, pérdidas, sacks y ambos 17+; jugadores: yardas, TD, pases completos, intentos e intercepciones del QB, yardas e intentos de carrera, recepciones y yardas de recepción, carrera más larga, yardas carrera+recepción, TD en cualquier momento, placajes, sacks y puntos/field goals del pateador. Los jugadores Out o Doubtful se excluyen; los Questionable bajan un 10 %.</li>
     </ul>
+    <h3>Solo apuestas de bet365</h3>
+    <p>Con el botón <b>bet365</b> de la cabecera encendido (viene así por defecto), la web solo enseña mercados que bet365 ofrece, y cada selección dice dónde encontrarla, por ejemplo <i>bet365 › Crear apuesta › Jugador › Tiros a puerta · 1 o más (Más de 0,5)</i>. Se ocultan los que bet365 no tiene: fueras de juego, faltas del equipo, tiros libres y pérdidas en la NBA, sacks y pérdidas del equipo en la NFL, etc. Los mercados de jugador suelen estar en la pestaña <b>Crear apuesta</b> del partido; en ligas y partidos menores puede faltar alguno. La cuota la pone bet365: escribe la real en "Crea tu apuesta" o en la Escalera y se recalcula todo.</p>
     <h3>Apuestas top</h3>
     <p>Una <b>fija</b> exige tres cosas a la vez: probabilidad del modelo ≥ 78 %, haberse cumplido en al menos 9 de cada 10 de sus últimos partidos (con 8 o más partidos de muestra) y una cuota justa de 1,12 o más, para que pague algo. Se elige una por jugador. El apartado de <b>valor</b> muestra cuotas reales que pagan al menos un 4 % más de lo que dicen los datos.</p>
     <h3>Del dato a la probabilidad</h3>
@@ -897,6 +1023,9 @@ function closeModal() { $('#modal').hidden = true; document.body.style.overflow 
 $('#modalX').onclick = closeModal; $('#modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 $('#menuBtn').onclick = () => $('#nav').classList.toggle('open');
+const paintB365 = () => { const b = $('#b365Btn'); b.classList.toggle('on', B365_ON()); b.title = B365_ON() ? 'Mostrando solo apuestas disponibles en bet365 (pulsa para ver todos los mercados)' : 'Mostrando todos los mercados (pulsa para ver solo bet365)'; };
+$('#b365Btn').onclick = () => { store.set('b365', !B365_ON()); buildIndex(); paintB365(); route(true); };
+paintB365();
 document.querySelector('.nav-dd > button').onclick = (e) => { e.stopPropagation(); e.currentTarget.parentNode.classList.toggle('open'); };
 document.addEventListener('click', () => document.querySelector('.nav-dd')?.classList.remove('open'));
 const routes = { inicio: viewHome, top: viewTop, crear: viewBuilder, nfl: viewNFL, proximos: viewNext, probabilidad: viewTiers, futbol: viewFootball, nba: viewNBA, mlb: viewMLB, tenis: viewTennis, escalera: viewLadder, metodo: viewMethod };
