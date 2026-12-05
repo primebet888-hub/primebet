@@ -33,6 +33,7 @@ const b365Margin = (p) => (p.kind === 'player' ? (YES_ONLY.test((p.cat || '') + 
 const estB365 = (p) => Math.max(1.01, +(1 / Math.min(0.99, p.p * (1 + b365Margin(p)))).toFixed(2));
 // Cuota que mostramos: la real (DraftKings vía ESPN, muy parecida a bet365 en mercados principales) o la estimada de bet365
 const legOdds = (p) => p.odds || estB365(p);
+const MIN_ODDS = 1.1; // por debajo de 1,10 no merece la pena: no se muestran
 const pickKey = (p) => p.eid + '|' + p.who + '|' + p.lab;
 
 // ---------- Índices (se reconstruyen al llegar datos nuevos) ----------
@@ -175,10 +176,10 @@ function buildIndex() {
   for (const e of D.mlb?.events || []) EVENTS.push({ ...e, sport: 'mlb', title: `${e.away.name} @ ${e.home.name}` });
   for (const t of Object.values(D.tennis || {})) for (const e of t.events) EVENTS.push({ ...e, sport: 'tennis', title: `${e.a.n} vs ${e.b.n}`, home: { name: e.a.n, rec: `Elo ${e.a.elo}` }, away: { name: e.b.n, rec: `Elo ${e.b.elo}` } });
   EVENTS.sort((a, b) => a.date.localeCompare(b.date));
-  if (B365_ON()) for (const e of EVENTS) e.markets = (e.markets || []).filter((m) => ['1', 'X', '2'].includes(m.k) || b365({ ...m, sport: e.sport, kind: 'team' }));
+  for (const e of EVENTS) { e.allMarkets ||= e.markets || []; e.markets = e.allMarkets.filter((m) => ['1', 'X', '2'].includes(m.k) || ((m.odds || estB365({ ...m, kind: 'team' })) >= MIN_ODDS && (!B365_ON() || b365({ ...m, sport: e.sport, kind: 'team' })))); }
   EVENT_BY_ID = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
   // Rehidratar las selecciones compactadas
-  D.allPicks ||= D.picks.filter((p) => EVENT_BY_ID[p.eid]);
+  D.allPicks ||= D.picks.filter((p) => EVENT_BY_ID[p.eid] && legOdds(p) >= MIN_ODDS);
   D.picks = B365_ON() ? D.allPicks.filter((p) => b365(p)) : D.allPicks;
   for (const p of D.allPicks) { const e = EVENT_BY_ID[p.eid]; p.match ??= e.title; p.league ??= e.league; p.date ??= e.date; p.fair ??= +(1 / Math.max(p.p, 0.01)).toFixed(2); p.who ??= 'Partido'; p.odds ??= null; }
   picksBy = {}; picksByEvent = {};
@@ -392,8 +393,9 @@ function viewHome() {
     <div class="kpi"><div class="v">${totalMatches.toLocaleString('es-ES')}</div><div class="l">partidos analizados</div></div>
     <div class="kpi"><div class="v">${totalPlayers.toLocaleString('es-ES')}</div><div class="l">jugadores con ficha</div></div>
     <div class="kpi"><div class="v">${upcoming.length.toLocaleString('es-ES')}</div><div class="l">selecciones próximas</div></div>
-    <div class="kpi"><div class="v">${upcoming.filter((p) => p.p >= 0.9).length.toLocaleString('es-ES')}</div><div class="l">con probabilidad ≥ 90 %</div></div>
+    <div class="kpi"><div class="v">${upcoming.filter((p) => p.p >= 0.8 && legOdds(p) >= MIN_ODDS).length.toLocaleString('es-ES')}</div><div class="l">con probabilidad ≥ 80 % y cuota ≥ 1,10</div></div>
   </div>
+  <section class="sec">${trackBlock(false)}</section>
   <section class="sec"><div class="sec-h"><h2>Empiezan pronto</h2><a href="#proximos">Ver todos los próximos →</a></div><div class="grid g2" id="nextEv">${next.map((e) => eventCard(e)).join('')}</div></section>
   ${value.length ? `<section class="sec"><div class="sec-h"><div><h2>Valor frente a la casa</h2><div class="muted small">Nuestra probabilidad × cuota real > 1 (cuotas DraftKings publicadas en ESPN).</div></div><span class="badge gold">Diferencia estimada</span></div>
     <div class="picks" id="valuePicks">${value.map(pickCard).join('')}</div></section>` : ''}
@@ -893,25 +895,25 @@ function viewTop() {
   const up = upcomingPicks().filter((p) => new Date(p.date) > NOW() + 5 * 60e3 && new Date(p.date) < NOW() + 72 * 3600e3);
   // 1) Fijas: modelo alto + historial casi perfecto + cuota que aún paga algo (≥ 1,12 justa)
   const seen = new Set();
-  const fijas = up.filter((p) => { const h = histRate(p.hist); return p.kind === 'player' && h && h.n >= 8 && h.r >= 0.9 && p.p >= 0.78 && legOdds(p) >= 1.08; })
-    .map((p) => ({ ...p, score: p.p * 0.6 + histRate(p.hist).r * 0.4 + Math.min(0.1, (legOdds(p) - 1.08) * 0.3) }))
+  const fijas = up.filter((p) => { const h = histRate(p.hist); return p.kind === 'player' && h && h.n >= 8 && h.r >= 0.9 && p.p >= 0.78 && legOdds(p) >= 1.1; })
+    .map((p) => ({ ...p, score: p.p * 0.6 + histRate(p.hist).r * 0.4 + Math.min(0.1, (legOdds(p) - 1.1) * 0.3) }))
     .sort((a, b) => b.score - a.score).filter((p) => (seen.has(p.who) ? false : seen.add(p.who))).slice(0, 12);
   // 2) Valor: la casa paga más de lo que debería según nuestro modelo + el mercado
   const valor = up.filter((p) => p.edge != null && p.edge >= 0.04 && p.p >= 0.45).sort((a, b) => b.edge - a.edge).slice(0, 6);
   // 3) Partido: mercados de equipo con ≥ 85 % y cuota justa ≥ 1,10
   const seenE = new Set();
-  const partido = up.filter((p) => p.kind === 'team' && p.p >= 0.85 && legOdds(p) >= 1.06 && !/exacto/i.test(p.lab)).sort((a, b) => b.p - a.p).filter((p) => (seenE.has(p.eid) ? false : seenE.add(p.eid))).slice(0, 6);
+  const partido = up.filter((p) => p.kind === 'team' && p.p >= 0.85 && legOdds(p) >= 1.1 && !/exacto/i.test(p.lab)).sort((a, b) => b.p - a.p).filter((p) => (seenE.has(p.eid) ? false : seenE.add(p.eid))).slice(0, 6);
   const combi = bestCombos({ pool: poolFrom(fijas), k: 3, minP: 0.5, n: 1 })[0];
   const why = (p) => { const h = histRate(p.hist); return [h ? `Cumplió <b>${p.hist}</b> en sus últimos partidos` : '', p.mean != null ? `media prevista <b>${p.mean}</b> frente a la línea ${p.line}` : '', esc(p.note || '')].filter(Boolean).join(' · '); };
   const topCard = (p, i) => `<div class="top-card"><div class="top-n">${i + 1}</div>${pickCard(p)}<div class="why">💡 ${why(p)}</div></div>`;
   app.innerHTML = `<section class="hero"><div><span class="badge gold">Próximas 72 horas</span><h1 style="margin-top:12px">🔥 Apuestas top</h1>
     <p>Las que no deberías dejar pasar según los datos: alta probabilidad, historial casi perfecto y una cuota que todavía paga algo. Se recalculan solas con cada actualización.</p></div></section>
     ${combi ? `<section class="sec"><div class="sec-h"><h2>⭐ La combi top del día</h2></div><div style="max-width:620px">${comboCard(combi, 'Tres fijas juntas')}</div></section>` : ''}
-    <section class="sec"><div class="sec-h"><div><h2>🎯 Las fijas</h2><div class="muted small">Probabilidad ≥ 78 %, cumplida en 9 o 10 de sus últimos partidos y cuota de bet365 de 1,08 o más. Una por jugador.</div></div></div>
+    <section class="sec"><div class="sec-h"><div><h2>🎯 Las fijas</h2><div class="muted small">Probabilidad ≥ 78 %, cumplida en 9 o 10 de sus últimos partidos y cuota de bet365 de 1,10 o más. Una por jugador.</div></div></div>
       <div class="picks" id="tf">${fijas.map(topCard).join('') || '<div class="empty">Ahora mismo ninguna cumple los tres requisitos.</div>'}</div></section>
     <section class="sec"><div class="sec-h"><div><h2>💰 Valor frente a la casa</h2><div class="muted small">Cuotas reales de DraftKings que pagan más de lo que dicen nuestros datos (diferencia ≥ 4 %).</div></div></div>
       <div class="picks" id="tv">${valor.map(pickCard).join('') || '<div class="empty">Sin diferencias claras con la casa ahora mismo.</div>'}</div></section>
-    <section class="sec"><div class="sec-h"><div><h2>🛡️ Mercados de partido muy probables</h2><div class="muted small">Probabilidad ≥ 85 % con cuota de bet365 de 1,06 o más. Uno por partido.</div></div></div>
+    <section class="sec"><div class="sec-h"><div><h2>🛡️ Mercados de partido muy probables</h2><div class="muted small">Probabilidad ≥ 85 % con cuota de bet365 de 1,10 o más. Uno por partido.</div></div></div>
       <div class="picks" id="tp2">${partido.map(pickCard).join('') || '<div class="empty">Nada ahora mismo.</div>'}</div></section>`;
   ['#tf', '#tv', '#tp2'].forEach((s) => bindPickClicks($(s)));
 }
@@ -1099,22 +1101,27 @@ const RISK = {
   atrevido: { mult: 2, legs: 3, minP: 0.7, ic: '🚀', n: 'Atrevido', d: 'Doblas en cada paso: menos pasos, pero cada uno es más difícil.' },
 };
 function viewLadder() {
-  const cfg = { days: 3, ...store.get('lad3', { start: 5, target: 20, risk: 'prudente', margin: 7, sports: [...SPORTS], adv: null }) };
+  const cfg = { days: 3, k: 'auto', ...store.get('lad3', { start: 5, target: 20, risk: 'prudente', margin: 7, sports: [...SPORTS], adv: null }) };
+  cfg.budget ??= cfg.start;
+  let K = 1; // escaleras en las que se reparte el presupuesto
   const overrides = store.get('ladOdds', {});
   const done = store.get('ladDone', {}); // pasos marcados como ganados
   let opt = 0;
-  const C = () => ({ start: cfg.start, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
+  const C = () => ({ start: cfg.budget / K, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
   const DAYS = [[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, '1 semana'], [14, '2 semanas']];
   app.innerHTML = `<img class="yk-bg" src="img/yirenkyi.png" alt="" aria-hidden="true"><section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 La escalera de <span class="grad">Yirenkyi</span></h1>
     <p>La idea es simple: en cada paso apuestas la cantidad justa para subir al siguiente escalón y guardas el resto. Así vas subiendo, paso a paso, hasta llegar <b>exactamente a tu objetivo</b>. Si fallas un paso, la escalera se acaba, pero conservas lo que tenías guardado.</p></div></section>
     <div class="card lad-easy">
-      <div class="q"><span class="qn">1</span><div><b>¿Con cuánto empiezas?</b><div class="money"><input type="number" id="lStart" min="1" step="1" value="${cfg.start}"> €</div></div></div>
+      <div class="q"><span class="qn">1</span><div><b>¿Cuál es tu presupuesto?</b><div class="muted small">Lo máximo que estás dispuesto a gastar en total. Si se pierde, se para aquí.</div><div class="money"><input type="number" id="lStart" min="1" step="1" value="${cfg.budget}"> €</div></div></div>
       <div class="q"><span class="qn">2</span><div><b>¿A cuánto quieres llegar?</b><div class="money"><input type="number" id="lTarget" min="2" step="1" value="${cfg.target}"> €</div></div></div>
       <div class="q"><span class="qn">3</span><div style="flex:1"><b>¿Cuánto riesgo quieres en cada paso?</b>
         <div class="risk">${Object.entries(RISK).map(([k, r]) => `<button class="risk-b ${!cfg.adv && cfg.risk === k ? 'on' : ''}" data-risk="${k}"><span>${r.ic}</span><b>${r.n}</b><small>${r.d}</small><em class="risk-p" data-rp="${k}"></em></button>`).join('')}</div></div></div>
       <div class="q"><span class="qn">4</span><div style="flex:1"><b>¿En cuántos días quieres completar la escalera?</b>
         <div class="days">${DAYS.map(([d, n]) => `<button class="chip ${cfg.days === d ? 'on' : ''}" data-days="${d}">${n}</button>`).join('')}</div>
         <div class="muted small" style="margin-top:6px">Con más días hay más partidos para elegir y los pasos pueden ser más seguros, pero tardas más en terminar.</div></div></div>
+      <div class="q"><span class="qn">5</span><div style="flex:1"><b>¿En cuántas escaleras repartes el presupuesto?</b>
+        <div class="muted small">Varias escaleras pequeñas a la vez, con partidos distintos: si una falla, las otras siguen. Te marcamos la que más probabilidad da de llegar al objetivo.</div>
+        <div class="split" id="lsplit"></div></div></div>
       <details class="adv" ${cfg.adv ? 'open' : ''}><summary>Opciones avanzadas</summary>
         <div class="lad-form" style="margin-top:12px">
           <div class="fld"><label>Multiplicar por paso</label><select id="lMult">${MULTS.map((m) => `<option ${m === C().mult ? 'selected' : ''} value="${m}">×${String(m).replace('.', ',')}</option>`).join('')}</select></div>
@@ -1125,8 +1132,8 @@ function viewLadder() {
     </div>
     <div id="lout"></div>`;
   const save = () => { store.set('lad3', cfg); compute(); };
-  $('#lStart').onchange = () => { cfg.start = Math.max(1, +$('#lStart').value || 5); save(); };
-  $('#lTarget').onchange = () => { cfg.target = Math.max(cfg.start * 1.1, +$('#lTarget').value || 10); save(); };
+  $('#lStart').onchange = () => { cfg.budget = Math.max(1, +$('#lStart').value || 5); cfg.start = cfg.budget; save(); };
+  $('#lTarget').onchange = () => { cfg.target = Math.max(cfg.budget * 1.1, +$('#lTarget').value || 10); save(); };
   app.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { cfg.days = +b.dataset.days; app.querySelectorAll('[data-days]').forEach((x) => x.classList.toggle('on', x === b)); save(); });
   app.querySelectorAll('[data-risk]').forEach((b) => b.onclick = () => { cfg.risk = b.dataset.risk; cfg.adv = null; app.querySelectorAll('[data-risk]').forEach((x) => x.classList.toggle('on', x === b)); const r = RISK[cfg.risk]; $('#lMult').value = r.mult; $('#lLegs').value = r.legs; $('#lMin').value = r.minP; save(); });
   const advChange = () => { cfg.adv = { mult: +$('#lMult').value, legs: +$('#lLegs').value, minP: +$('#lMin').value }; app.querySelectorAll('[data-risk]').forEach((x) => x.classList.remove('on')); save(); };
@@ -1134,8 +1141,30 @@ function viewLadder() {
   app.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { const s = b.dataset.sp; cfg.sports = cfg.sports.includes(s) ? cfg.sports.filter((x) => x !== s) : [...cfg.sports, s]; b.classList.toggle('on'); save(); });
 
   function compute() {
+    // Reparto del presupuesto: 1, 2, 3 o 4 escaleras a la vez con selecciones distintas.
+    // Probabilidad de que al menos una llegue = 1 − (probabilidad de que fallen todas).
+    K = 1; const base = C(); const split = {};
+    for (const k of [1, 2, 3, 4]) {
+      const st = cfg.budget / k; if (st < 1 || st * 1.2 > cfg.target) continue;
+      const ex = new Set(); let allFail = 1; const each = [];
+      const tryPlan = () => { // con el riesgo elegido; si no llega, el plan automático más arriesgado que sí llega
+          let best = planLadder({ ...base, start: st, beam: 4 }, overrides, ex); best.cc = base;
+          if (best.failed || !best.ok.length || best.pAll < 0.3) for (const m of [2, 3, 5, 10]) { const cc = { ...base, mult: m, legs: Math.max(base.legs, 3), minP: Math.min(base.minP, 0.6), greedy: true }; const pl = planLadder({ ...cc, start: st, beam: 3 }, overrides, ex); if (pl.ok.length && !pl.failed && (best.failed || !best.ok.length || pl.pAll > best.pAll)) { best = pl; best.cc = cc; } }
+          return best; };
+      let cc0 = null;
+      for (let i = 0; i < k; i++) { const pl = tryPlan(); if (!i) cc0 = pl.cc; const p = pl.ok.length && !pl.failed ? pl.pAll : 0; each.push(p); allFail *= 1 - p; pl.used.forEach((x) => ex.add(x)); }
+      split[k] = { p: 1 - allFail, st, each, cc: cc0 };
+    }
+    const ks = Object.keys(split).map(Number);
+    const bestSplit = ks.sort((x, y) => split[y].p - split[x].p || x - y)[0] || 1;
+    K = cfg.k === 'auto' || !split[cfg.k] ? bestSplit : cfg.k;
+    $('#lsplit').innerHTML = [1, 2, 3, 4].map((k) => { const s = split[k]; if (!s) return '';
+      return `<button class="chip ${K === k ? 'on' : ''}" data-split="${k}">${k === 1 ? '1 escalera' : k + ' escaleras'} de ${f2(s.st)} € · <b>${pc(s.p, 0)}</b>${k === bestSplit ? ' ⭐' : ''}</button>`; }).join('') || '<span class="muted small">Con este presupuesto no se puede repartir.</span>';
+    $('#lsplit').querySelectorAll('[data-split]').forEach((b) => b.onclick = () => { cfg.k = +b.dataset.split === bestSplit ? 'auto' : +b.dataset.split; save(); });
     let c = C(); let autoNote = '';
-    if (planLadder(c, overrides).failed) {
+    const AUTO_NOTE = `<div class="warn" style="margin:14px 0">Con el riesgo elegido la probabilidad de llegar a <b>${cfg.target} €</b> en esos días es muy baja. Abajo tienes <b>el plan más probable que sí llega</b>, con pasos más grandes (combinadas más largas). Si quieres más seguridad, elige más días o un objetivo más bajo.</div>`;
+    if (split[K]?.cc?.greedy) { c = { ...split[K].cc, start: cfg.budget / K }; autoNote = AUTO_NOTE; }
+    else if (planLadder(c, overrides).failed) {
       let auto = null;
       for (const m of [1.5, 2, 3, 5, 10, 20, 50]) {
         const cc = { ...c, mult: m, legs: Math.max(c.legs, 3), minP: Math.min(c.minP, 0.6), greedy: true };
@@ -1154,7 +1183,8 @@ function viewLadder() {
     const bestK = okK.sort((x, y) => score(y) - score(x))[0];
     app.querySelectorAll('[data-rp]').forEach((el) => { const pl = rp[el.dataset.rp]; el.innerHTML = !pl.ok.length ? 'No hay apuestas suficientes en esos días' : pl.failed ? `Solo llega a ${pl.finalBank.toFixed(0)} € · ${pc(pl.pAll, 0)}` : `<b style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</b> de llegar a ${pl.approx ? '≈' : ''}${pl.finalBank.toFixed(0)} € · ${pl.ok.length} paso${pl.ok.length > 1 ? 's' : ''}${el.dataset.rp === bestK ? ' · <span class="tag">Recomendado</span>' : ''}`; });
     const plans = []; const excl = new Set();
-    for (let i = 0; i < 3; i++) { const pl = planLadder(c, overrides, excl); if (!pl.ok.length) break; plans.push(pl); pl.used.forEach((k) => excl.add(k)); }
+    for (let i = 0; i < (K > 1 ? K : 3); i++) { const pl = planLadder(c, overrides, excl); if (!pl.ok.length) break; plans.push(pl); pl.used.forEach((k) => excl.add(k)); }
+    const pAny = 1 - plans.reduce((q, p) => q * (1 - (p.failed ? 0 : p.pAll)), 1);
     $('#lcmp').innerHTML = `<h3 class="cat-h">Comparar multiplicadores</h3><div class="tbl-wrap"><table><thead><tr><th class="l">Por paso</th><th>Pasos</th><th>Acierto por paso</th><th>Probabilidad de llegar</th></tr></thead><tbody>
       ${MULTS.map((m) => { const pl = planLadder({ ...c, mult: m, beam: 4 }, overrides); return `<tr class="click ${m === c.mult ? 'row-on' : ''}" data-m="${m}"><td class="l">×${String(m).replace('.', ',')}</td><td class="num">${pl.ok.length || '—'}</td><td class="num">${pl.ok.length ? pc(pl.avgP, 1) : '—'}</td><td class="num"><b>${pl.ok.length ? pc(pl.pAll, 1) : 'no alcanzable'}</b>${pl.failed && pl.ok.length ? ' <span class="muted small">(faltan partidos)</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="muted small">Multiplicar poco por paso hace cada paso más seguro, pero necesitas más pasos. La última columna es la que cuenta.</p>`;
@@ -1163,16 +1193,20 @@ function viewLadder() {
       $('#lout').innerHTML = `<div class="empty" style="margin-top:18px">Con este nivel de riesgo no encontramos selecciones suficientes en los próximos días. Prueba otro nivel o abre las opciones avanzadas.</div>`; return;
     }
     if (opt >= plans.length) opt = 0;
-    const pl = plans[opt];
+    const pl = plans[opt]; const pl0 = plans[0];
     const steps = pl.ok; const first = steps[0];
     const doneKey = (s) => s.legs.map(pickKey).join('+');
-    $('#lout').innerHTML = `
+    const budgetCard = `<div class="card budget"><div class="b-top"><div><div class="muted small">Con tu presupuesto de <b>${f2(cfg.budget)} €</b>${K > 1 ? ` repartido en <b>${K} escaleras de ${f2(c.start)} €</b>` : ''}, probabilidad de llegar a <b>${cfg.target} €</b></div>
+        <div class="b-p" style="color:${pColor(K > 1 ? pAny : pl0.pAll)}">${pc(K > 1 ? pAny : (pl0.failed ? 0 : pl0.pAll), 0)}</div></div>
+        <div class="b-worst">Lo peor que puede pasar: <b>pierdes ${f2(cfg.budget)} €</b>.<br>Si pasa, para: no metas más dinero para recuperarlo.</div></div>
+      <div class="muted small">${(K > 1 ? pAny : pl0.pAll) >= 0.6 ? 'Buena probabilidad, pero no es seguro: ninguna apuesta lo es.' : 'Ningún plan garantiza llegar. Para subir la probabilidad: elige más días, un objetivo más bajo o reparte en más escaleras.'}</div></div>`;
+    $('#lout').innerHTML = `${budgetCard}
       <div class="lad-hero card">
-        <div class="lad-big"><div class="muted small">${pl.failed ? `Ojo: en esos días solo se llega hasta ${pl.finalBank.toFixed(2)} € (tu objetivo: ${cfg.target} €). Probabilidad de llegar ahí` : pl.approx ? `Probabilidad de llegar de ${cfg.start} € a ${pl.finalBank.toFixed(2)} € (≈ tu objetivo de ${cfg.target} €)` : `Probabilidad de llegar de ${cfg.start} € a ${pl.finalBank.toFixed(2)} €`}</div><div class="big-p" style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</div>
+        <div class="lad-big"><div class="muted small">${pl.failed ? `Ojo: en esos días solo se llega hasta ${pl.finalBank.toFixed(2)} € (tu objetivo: ${cfg.target} €). Probabilidad de llegar ahí` : pl.approx ? `Probabilidad de llegar de ${f2(c.start)} € a ${pl.finalBank.toFixed(2)} € (≈ tu objetivo de ${cfg.target} €)` : `Probabilidad de llegar de ${f2(c.start)} € a ${pl.finalBank.toFixed(2)} €`}</div><div class="big-p" style="color:${pColor(pl.pAll)}">${pc(pl.pAll, 0)}</div>
           <div class="muted">De cada 10 personas que la intentan, <b style="color:var(--tx)">${pl.pAll >= 0.05 ? Math.round(pl.pAll * 10) : 'menos de 1'}</b> llegarían al final.</div></div>
         <div class="stairs">${steps.map((s, i) => `<div class="stair" style="height:${18 + ((i + 1) / steps.length) * 82}%" title="Paso ${i + 1}"><span>${s.ret.toFixed(0)}€</span></div>`).join('')}</div>
       </div>
-      <div class="tabs" style="margin-top:14px">${plans.map((p, i) => `<button class="chip ${i === opt ? 'on' : ''}" data-opt="${i}">Plan ${String.fromCharCode(65 + i)} · ${pc(p.pAll, 0)}</button>`).join('')}<span class="muted small" style="align-self:center">3 planes distintos, sin repetir selecciones</span></div>
+      <div class="tabs" style="margin-top:14px">${plans.map((p, i) => `<button class="chip ${i === opt ? 'on' : ''}" data-opt="${i}">${K > 1 ? 'Escalera ' + (i + 1) : 'Plan ' + String.fromCharCode(65 + i)} · ${pc(p.pAll, 0)}</button>`).join('')}<span class="muted small" style="align-self:center">${K > 1 ? `Haz las ${K} escaleras a la vez, con ${f2(c.start)} € cada una: no comparten partidos` : '3 planes distintos, sin repetir selecciones'}</span></div>
       ${autoNote}<div class="howto"><b>Qué tienes que hacer:</b> son <b>${steps.length} paso${steps.length > 1 ? 's' : ''}</b>. Empieza <b>${when(first.legs[0].date).toLowerCase()}</b> apostando <b>${first.stake.toFixed(2)} €</b> al paso 1. En cada paso apuesta solo lo que te indica y guarda el resto. Marca cada paso como ganado para no perderte.</div>
       ${pl.failed ? '<div class="warn" style="margin:12px 0">En los días elegidos no hay partidos suficientes para llegar a tu objetivo. Elige más días o un riesgo más alto.</div>' : ''}
       <div class="steps">${steps.map((s, i) => { const isDone = !!done[doneKey(s)]; return `
@@ -1194,8 +1228,25 @@ function viewLadder() {
 }
 
 // ================= MÉTODO =================
+// ¿Acierta de verdad? Prueba con partidos ya jugados (el modelo solo veía lo anterior a cada día)
+function trackBlock(full) {
+  const B = D.backtest; if (!B?.overall?.length) return '';
+  const rows = B.overall.filter((b) => b.n);
+  const sel = full ? Object.entries(B.byCat || {}).map(([k, t]) => {
+    const hi = t.filter((b) => b.n && b.pred >= 0.7); const n = hi.reduce((s, b) => s + b.n, 0); if (n < 80) return null;
+    const pred = hi.reduce((s, b) => s + b.pred * b.n, 0) / n, real = hi.reduce((s, b) => s + b.real * b.n, 0) / n;
+    return { k: k.replace(/^team · /, 'Partido · ').replace(/^player · /, 'Jugador · '), n, pred, real };
+  }).filter(Boolean).sort((x, y) => (y.real - y.pred) - (x.real - x.pred)) : [];
+  return `<div class="card track"><div class="sec-h" style="margin-bottom:8px"><div><h2>✅ ¿Acierta de verdad?</h2><div class="muted small">Prueba con <b>${B.n.toLocaleString('es-ES')}</b> selecciones de fútbol de los últimos ${B.days} días: cada día el modelo solo veía los partidos anteriores, predijo y luego se comparó con lo que pasó.</div></div>${full ? '' : '<a href="#metodo">Ver por mercado →</a>'}</div>
+    <div class="tbl-wrap"><table><thead><tr><th class="l">Decíamos</th><th>Selecciones</th><th>Media prevista</th><th>Acertaron de verdad</th></tr></thead><tbody>
+    ${rows.map((b) => `<tr><td class="l">${b.band.replace('-101%', '-100%')}</td><td class="num">${b.n.toLocaleString('es-ES')}</td><td class="num">${pc(b.pred, 1)}</td><td class="num"><b style="color:${Math.abs(b.real - b.pred) <= 0.02 ? 'var(--acc)' : 'var(--gold)'}">${pc(b.real, 1)}</b></td></tr>`).join('')}</tbody></table></div>
+    ${full && sel.length ? `<h3 class="cat-h">Por mercado (selecciones de 70 % o más)</h3><div class="tbl-wrap"><table><thead><tr><th class="l">Mercado</th><th>Selecciones</th><th>Prevista</th><th>Real</th></tr></thead><tbody>${sel.map((x) => `<tr><td class="l">${esc(x.k)}</td><td class="num">${x.n.toLocaleString('es-ES')}</td><td class="num">${pc(x.pred, 1)}</td><td class="num"><b style="color:${x.real >= x.pred - 0.02 ? 'var(--acc)' : 'var(--red)'}">${pc(x.real, 1)}</b></td></tr>`).join('')}</tbody></table></div>
+      <p class="muted small">Los mercados en rojo se pasaban de optimistas: el modelo ya corrige su porcentaje a la baja con estos datos (se recalcula solo en cada actualización).</p>` : ''}
+    <p class="muted small" style="margin-top:8px">Que una selección sea de 80 % significa que <b>falla 1 de cada 5 veces</b>. Una combinada de tres selecciones de 80 % solo sale el 51 % de las veces. Pocas apuestas no dicen nada: para juzgar hay que mirar cientos.</p></div>`;
+}
 function viewMethod() {
   app.innerHTML = `<section class="hero"><div><h1>Cómo calculamos</h1><p>Transparencia total: qué datos usamos y cómo se convierten en un porcentaje.</p></div></section>
+  ${trackBlock(true)}
   <div class="prose">
     <h3>De dónde salen los datos</h3>
     <ul>
@@ -1218,7 +1269,7 @@ function viewMethod() {
     <h3>Solo apuestas de bet365</h3>
     <p>Con el botón <b>bet365</b> de la cabecera encendido (viene así por defecto), la web solo enseña mercados que bet365 ofrece, y cada selección dice dónde encontrarla, por ejemplo <i>bet365 › Crear apuesta › Jugador › Tiros a puerta · 1 o más (Más de 0,5)</i>. Se ocultan los que bet365 no tiene: fueras de juego, faltas del equipo, tiros libres y pérdidas en la NBA, sacks y pérdidas del equipo en la NFL, etc. Los mercados de jugador suelen estar en la pestaña <b>Crear apuesta</b> del partido; en ligas y partidos menores puede faltar alguno. La cuota la pone bet365: escribe la real en "Crea tu apuesta" o en la Escalera y se recalcula todo.</p>
     <h3>Apuestas top</h3>
-    <p>Una <b>fija</b> exige tres cosas a la vez: probabilidad del modelo ≥ 78 %, haberse cumplido en al menos 9 de cada 10 de sus últimos partidos (con 8 o más partidos de muestra) y una cuota de bet365 de 1,08 o más, para que pague algo. Se elige una por jugador. El apartado de <b>valor</b> muestra cuotas reales que pagan al menos un 4 % más de lo que dicen los datos.</p>
+    <p>Una <b>fija</b> exige tres cosas a la vez: probabilidad del modelo ≥ 78 %, haberse cumplido en al menos 9 de cada 10 de sus últimos partidos (con 8 o más partidos de muestra) y una cuota de bet365 de 1,10 o más, para que pague algo. Se elige una por jugador. El apartado de <b>valor</b> muestra cuotas reales que pagan al menos un 4 % más de lo que dicen los datos.</p>
     <h3>Del dato a la probabilidad</h3>
     <ul>
       <li><b>Media reciente ponderada</b>, <b>ajuste por rival</b> (qué concede cada defensa en cada estadística), <b>localía</b>, <b>minutos y titularidad</b>, <b>back-to-back</b> y <b>bajas</b>.</li>

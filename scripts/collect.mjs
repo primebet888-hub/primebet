@@ -81,6 +81,9 @@ function contextOf(s, homeId, awayId) {
   ctx.news = (s.news?.articles || []).slice(0, 6).map((a) => ({ h: a.headline, d: a.description?.slice(0, 220) || '', t: (a.published || '').slice(0, 10) }));
   const inj = (s.injuries || []).flatMap((t) => (t.injuries || []).map((i) => ({ id: i.athlete?.id, n: i.athlete?.displayName, status: i.status, t: t.team?.id, type: i.details?.type || '', ret: i.details?.returnDate || '' })));
   if (inj.length) ctx.injuries = inj;
+  // Alineaciones confirmadas (ESPN las publica ~1 h antes del partido): ids de los titulares por equipo
+  const lu = {}; for (const r of s.rosters || []) { const st = (r.roster || []).filter((p) => p.starter).map((p) => p.athlete?.id).filter(Boolean); if (st.length >= 11 && r.team?.id) lu[r.team.id] = st; }
+  if (Object.keys(lu).length) ctx.lineup = lu;
   if (s.predictor) ctx.predictor = { home: num(s.predictor.homeTeam?.gameProjection), away: num(s.predictor.awayTeam?.gameProjection) };
   return ctx;
 }

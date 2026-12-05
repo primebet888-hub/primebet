@@ -33,6 +33,7 @@ jobs:
           key: primebet-cache-${{ github.run_id }}
           restore-keys: primebet-cache-
       - run: node scripts/collect.mjs
+      - run: node scripts/backtest.mjs 28   # prueba con partidos ya jugados y recalibra
       - run: node scripts/model.mjs
       - uses: actions/upload-pages-artifact@v3
         with:

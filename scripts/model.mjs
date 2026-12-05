@@ -2,12 +2,13 @@
 // Uso: node scripts/model.mjs
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ROOT } from './lib.mjs';
 import { clamp, sum, mean, variance, wmean, poisPmf, poisGE, countGE, normCdf, normGE, hitRate, blend, cap, r3, r2, r1 } from './stats.mjs';
 
-const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'raw.json'), 'utf8'));
 const NOW = new Date().toISOString();
-const picks = []; // todas las selecciones de próximos eventos
+export const CUPS = new Set(['uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'esp.copa_del_rey']);
+export const picks = []; // todas las selecciones de próximos eventos
 const fair = (p) => r2(1 / Math.max(p, 0.01));
 const shrink = (x, n, k = 6) => (x * n + 1 * k) / (n + k); // factor → 1 con poca muestra
 const pct = (vals, k) => `${vals.filter((x) => x >= k).length}/${vals.length}`;
@@ -49,7 +50,7 @@ function overUnder(name, cat, m, v, prefix = '', span = [-3, 3]) {
   return out;
 }
 function pushTeamPicks(sport, league, ev, label, markets, note) {
-  for (const m of markets) if (m.p >= 0.5) picks.push({ sport, league, eid: ev.id, date: ev.date, match: label, who: 'Partido', lab: m.lab, cat: m.cat, p: m.p, fair: m.fair, odds: m.odds, edge: m.edge, kind: 'team', note });
+  for (const m of markets) if (m.p >= 0.5) picks.push({ sport, league, eid: ev.id, date: ev.date, match: label, who: 'Partido', mk: m.k, lab: m.lab, cat: m.cat, p: m.p, fair: m.fair, odds: m.odds, edge: m.edge, kind: 'team', note });
 }
 const daysBetween = (a, b) => (new Date(b) - new Date(a)) / 864e5;
 
@@ -72,7 +73,7 @@ const FB_OPP_KEY = { sh: 'shA', sot: 'sotA', g: 'gA', a: 'gA', ga: 'gA', fc: 'fs
 const OK_RE = /(return|back in|back from|ease|fit again|recovered|cleared|available|scores|scored|starts|boost)/i;
 const INJ_RE = /(injur|out for|out until|ruled out|sidelined|hamstring|knee|ankle|calf|thigh|groin|muscle|surgery|fracture|bruis|concuss|sprain|strain|illness|will miss|to miss|doubt|lesi|baja|suspen|\bban\b|banned)/i;
 
-function footballLeague(code, L) {
+export function footballLeague(code, L) {
   const teams = {}; const players = {};
   const T = (t) => (teams[t.id] ||= { id: t.id, abbr: t.abbr, name: t.name, logo: t.logo, games: [] });
   let htGoals = 0, ftGoalsWithHt = 0;
@@ -217,7 +218,10 @@ function footballLeague(code, L) {
         const flag = newsFlag(Pl, team.name);
         if (flag) { injured.push({ n: Pl.n, t: team.abbr, why: flag.slice(0, 160) }); continue; }
         const startedRecent = Pl.log.filter((x) => x.st && recentIds.includes(x.mid)).length;
-        const pStart = clamp((startedRecent + 0.5) / (Math.min(5, team.games.length) + 1), 0.3, 0.95);
+        let pStart = clamp((startedRecent + 0.5) / (Math.min(5, team.games.length) + 1), 0.3, 0.95);
+        // Alineación confirmada: si no es titular, fuera; si lo es, casi seguro que juega el partido entero
+        const XI = u.ctx?.lineup?.[team.id]; let confirmed = false;
+        if (XI) { if (!XI.includes(Pl.id)) continue; pStart = 0.97; confirmed = true; }
         const isGK = Pl.pos === 'G';
         const list = isGK ? GK_MARKETS.map(([a, b, c2]) => [a, b, c2, 'Paradas']) : FB_MARKETS;
         const cands = [];
@@ -232,7 +236,7 @@ function footballLeague(code, L) {
           const p = pStart * pS + (1 - pStart) * pSub;
           if (p < 0.5) continue;
           cands.push({ grp: key, sport: 'football', league: L.name, eid: u.id, date: u.date, match: label, who: Pl.n, pid: Pl.id, team: team.name, lab, cat, p: r3(cap(p)), fair: fair(cap(p)), odds: null, kind: 'player',
-            hist: pct(vals, k), last: vals, line: k, mean: r2(m), note: `Rival ${oppT.abbr} ×${r2(f)} · titular ${Math.round(pStart * 100)}%` });
+            hist: pct(vals, k), last: vals, line: k, mean: r2(m), note: `Rival ${oppT.abbr} ×${r2(f)} · ${confirmed ? 'titular confirmado ✅' : 'titular ' + Math.round(pStart * 100) + '%'}` });
         }
         picks.push(...prune(cands));
       }
@@ -661,10 +665,12 @@ function tennisModel(tour, D) {
 }
 
 // =====================================================================
+export function main() {
+const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'raw.json'), 'utf8'));
 const out = { generatedAt: NOW, collectedAt: raw.collectedAt, football: {}, nba: null, nfl: null, mlb: null, tennis: {} };
 // Copas (Champions, Europa League, Conference, Copa del Rey): pocos partidos por equipo, así que
 // se completan con los partidos de liga de esos mismos equipos (de todas las ligas recogidas).
-const CUPS = new Set(['uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'esp.copa_del_rey']);
+
 if (raw.football) {
   const allLeague = Object.entries(raw.football).filter(([c]) => !CUPS.has(c)).flatMap(([, L]) => L.matches);
   for (const [code, L] of Object.entries(raw.football)) {
@@ -683,10 +689,25 @@ if (raw.nba) out.nba = nbaModel(raw.nba);
 if (raw.nfl) out.nfl = nflModel(raw.nfl);
 if (raw.mlb) out.mlb = mlbModel(raw.mlb);
 if (raw.tennis) for (const tour of ['atp', 'wta']) if (raw.tennis[tour]) out.tennis[tour] = tennisModel(tour, raw.tennis[tour]);
+// Corrección con la prueba de partidos ya jugados (scripts/backtest.mjs): donde el modelo se pasaba de optimista, baja un poco
+const CAL = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'calibration.json'), 'utf8')); } catch { return {}; } })();
+const applyCal = (pts, p) => {
+  if (!pts?.length) return p; let d = pts[pts.length - 1][1];
+  if (p <= pts[0][0]) d = pts[0][1]; else for (let i = 1; i < pts.length; i++) if (p <= pts[i][0]) { const t = (p - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]); d = pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]); break; }
+  return cap(p + d);
+};
+for (const p of picks) {
+  const pts = CAL[p.sport]?.[p.kind + ' · ' + p.cat]; if (!pts || p.odds) continue; // con cuota real manda la mezcla con el mercado
+  p.p = r3(applyCal(pts, p.p)); p.fair = fair(p.p);
+}
+for (const L of Object.values(out.football)) for (const ev of L.events || []) for (const m of ev.markets || []) {
+  const pts = CAL.football?.['team · ' + m.cat]; if (!pts || m.odds) continue; m.p = r3(applyCal(pts, m.p)); m.fair = fair(m.p);
+}
+try { const bt = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'backtest.json'), 'utf8')); out.backtest = { days: bt.days, n: bt.n, overall: bt.overall, byCat: bt.byCat }; } catch {}
 picks.sort((a, b) => b.p - a.p);
 out.picks = picks.filter((p) => p.date >= new Date(Date.now() - 2 * 3600e3).toISOString())
   // Compactar: partido, liga, fecha y cuota justa se reconstruyen en la web a partir del evento.
-  .map(({ match, league, date, fair: _f, ...rest }) => { if (rest.kind === 'team') delete rest.who; if (rest.odds == null) delete rest.odds; if (rest.edge == null) delete rest.edge; return rest; });
+  .map(({ match, league, date, fair: _f, ...rest }) => { delete rest.mk; if (rest.kind === 'team') delete rest.who; if (rest.odds == null) delete rest.odds; if (rest.edge == null) delete rest.edge; return rest; });
 
 fs.mkdirSync(path.join(ROOT, 'public'), { recursive: true });
 const js = 'window.PRIME_DATA = ' + JSON.stringify(out) + ';\n';
@@ -699,3 +720,5 @@ if (out.nba) console.log(`  NBA: ${out.nba.games} partidos, ${out.nba.players.le
 if (out.nfl) console.log(`  NFL: ${out.nfl.games} partidos, ${out.nfl.players.length} jugadores, ${out.nfl.events.length} próximos`);
 if (out.mlb) console.log(`  MLB: ${out.mlb.hitters.length} bateadores, ${out.mlb.pitchers.length} abridores, ${out.mlb.events.length} próximos`);
 for (const [t, d] of Object.entries(out.tennis)) console.log(`  ${t.toUpperCase()}: ${d.matches} partidos, ${d.players.length} jugadores, ${d.events.length} próximos`);
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

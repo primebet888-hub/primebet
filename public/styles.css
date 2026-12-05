@@ -349,3 +349,12 @@ nav a,.chip,.btn,.more,.add{transition:background .15s,color .15s,border-color .
 @media (max-width:900px){ .yk-bg{height:62vh;right:-18vw;opacity:.11} }
 /* en la escalera, las tarjetas dejan ver un poco la foto */
 .yk-bg~.card,.yk-bg~* .card,.yk-bg~* .risk-b,.yk-bg~.lad-easy,.yk-bg~* .lad-easy{background:linear-gradient(180deg,rgba(22,28,39,.78),rgba(17,22,31,.72))!important}
+.track{margin:0 0 6px}.track table td,.track table th{padding:7px 10px}
+/* Escalera: presupuesto */
+.split{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.split .chip b{font-family:var(--mono)}
+.budget{margin-top:18px;border-color:rgba(0,227,140,.35);background:linear-gradient(135deg,rgba(0,227,140,.10),rgba(79,209,255,.05) 60%,var(--card))!important}
+.budget .b-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+.budget .b-p{font:800 46px var(--mono);letter-spacing:-.04em;line-height:1.05;margin-top:4px}
+.budget .b-worst{font-size:13px;color:var(--tx2);text-align:left;border-left:3px solid var(--red);padding-left:10px}
+@media (max-width:700px){ .budget .b-worst{text-align:left} }
