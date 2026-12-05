@@ -1081,7 +1081,7 @@ function viewBuilder() {
     const sk = $('#bstake'); if (sk) sk.onchange = () => { st.stake = Math.max(0.1, +sk.value || 10); store.set('bF', st); slip(); };
     const cl = $('#bclear'); if (cl) cl.onclick = () => { SLIP = []; store.set('slip', SLIP); slip(); results(); paintSlipFab(); };
     const lg = $('#blog'); if (lg) lg.onclick = () => {
-      if (!LOG.user()) { $('#bmsg').innerHTML = 'Primero crea tu usuario en <a href="#registro">📒 Registro</a>.'; return; }
+      if (!LOG.user()) { $('#bmsg').innerHTML = 'Primero elige quién eres en <a href="#registro">📒 Registro</a>.'; return; }
       LOG.add({ legs: legs.map((x) => ({ lab: x.p.lab, who: x.p.who, match: x.p.match, p: x.p.p, o: +o(x).toFixed(2), key: x.k })), odds: +O.toFixed(2), stake: st.stake, p: P, value: P * O > 1, casa: $('#bcasa').value });
       $('#bmsg').innerHTML = `✅ Guardada en el registro de <b>${esc(LOG.user())}</b>. Cuando termine, márcala como ganada o perdida en <a href="#registro">📒 Registro</a>.`;
     };
@@ -1234,8 +1234,9 @@ function viewLadder() {
 }
 
 // ================= REGISTRO DE APUESTAS (por usuario, guardado en este navegador) =================
+const LOG_USERS = ['Xavi', 'Andrés', 'Luisi'];
 const LOG = {
-  data: () => store.get('betlog', { cur: null, users: {} }),
+  data: () => { const d = store.get('betlog', { cur: null, users: {} }); for (const u of LOG_USERS) d.users[u] ||= []; if (d.cur && !LOG_USERS.includes(d.cur)) d.cur = null; return d; },
   save: (d) => store.set('betlog', d),
   user: () => LOG.data().cur,
   bets: () => { const d = LOG.data(); return d.cur ? d.users[d.cur] || [] : []; },
@@ -1248,7 +1249,7 @@ const eur = (x) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(2).
 function viewLog() {
   let filter = 'all';
   const render = () => {
-    const d = LOG.data(); const names = Object.keys(d.users);
+    const d = LOG.data(); const names = LOG_USERS;
     if (d.cur && !d.users[d.cur]) d.cur = null;
     const bets = d.cur ? d.users[d.cur] : [];
     const done = bets.filter((b) => b.status === 'won' || b.status === 'lost');
@@ -1267,13 +1268,12 @@ function viewLog() {
     app.innerHTML = `<section class="hero"><div><span class="badge">Tu historial</span><h1 style="margin-top:12px">📒 Registro de apuestas</h1>
       <p>Apunta cada apuesta y marca si ganó o perdió. Así sabes <b>de verdad</b> cuánto llevas ganado o perdido y qué tipo de apuesta te funciona. Cada usuario ve solo las suyas.</p></div></section>
       <div class="card log-users">
-        <b>Usuario:</b>
+        <b>¿Quién eres?</b>
         ${names.map((n) => `<button class="chip ${n === d.cur ? 'on' : ''}" data-user="${esc(n)}">👤 ${esc(n)}</button>`).join('')}
-        <form id="newUser" class="log-new"><input type="text" id="uName" maxlength="24" placeholder="${names.length ? 'Otro usuario' : 'Escribe tu nombre'}"><button class="btn" type="submit">${names.length ? '+ Añadir' : 'Empezar'}</button></form>
-        ${d.cur ? `<span class="log-tools"><button class="btn-ghost" id="uExp" type="button">⬇️ Exportar</button><label class="btn-ghost">⬆️ Importar<input type="file" id="uImp" accept="application/json" hidden></label><button class="btn-ghost" id="uDel" type="button">Borrar usuario</button></span>` : ''}
+        ${d.cur ? `<span class="log-tools"><button class="btn-ghost" id="uExp" type="button">⬇️ Exportar</button><label class="btn-ghost">⬆️ Importar<input type="file" id="uImp" accept="application/json" hidden></label></span>` : ''}
         <div class="muted small" style="flex-basis:100%">Se guarda en este navegador. Para usarlo en otro móvil u ordenador: <b>Exportar</b> aquí e <b>Importar</b> allí.</div>
       </div>
-      ${!d.cur ? '<div class="empty" style="margin-top:16px">Escribe tu nombre arriba para empezar tu registro.</div>' : `
+      ${!d.cur ? '<div class="empty" style="margin-top:16px">Elige tu nombre arriba para entrar en tu registro.</div>' : `
       <div class="kpis" style="margin-top:16px">
         <div class="kpi"><div class="v" style="-webkit-text-fill-color:${profit >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(profit)}</div><div class="l">beneficio (${done.length} terminadas)</div></div>
         <div class="kpi"><div class="v">${staked ? pc(profit / staked, 1) : '—'}</div><div class="l">rentabilidad sobre lo apostado</div></div>
@@ -1304,12 +1304,10 @@ function viewLog() {
         </div>`).join('') || '<div class="empty">Aún no has apuntado nada.</div>'}</div>`}`;
     const upd = (fn) => { const dd = LOG.data(); fn(dd); LOG.save(dd); render(); };
     app.querySelectorAll('[data-user]').forEach((b) => b.onclick = () => upd((dd) => { dd.cur = b.dataset.user; }));
-    $('#newUser').onsubmit = (e) => { e.preventDefault(); const n = $('#uName').value.trim(); if (!n) return; upd((dd) => { dd.users[n] ||= []; dd.cur = n; }); };
     if (!d.cur) return;
-    $('#uDel').onclick = () => { if (confirm(`¿Borrar el usuario "${d.cur}" y todas sus apuestas? No se puede deshacer.`)) upd((dd) => { delete dd.users[dd.cur]; dd.cur = Object.keys(dd.users)[0] || null; }); };
     $('#uExp').onclick = () => { const blob = new Blob([JSON.stringify({ user: d.cur, bets }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `primebet-registro-${d.cur}.json`; a.click(); URL.revokeObjectURL(a.href); };
     $('#uImp').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.user || !Array.isArray(j.bets)) throw 0;
-      upd((dd) => { const cur = dd.users[j.user] || []; const ids = new Set(cur.map((b) => b.id)); dd.users[j.user] = [...cur, ...j.bets.filter((b) => !ids.has(b.id))].sort((a, b) => b.t.localeCompare(a.t)); dd.cur = j.user; }); } catch { alert('Ese archivo no es un registro de PrimeBet.'); } };
+      upd((dd) => { const u = LOG_USERS.includes(j.user) ? j.user : dd.cur; const cur = dd.users[u] || []; const ids = new Set(cur.map((b) => b.id)); dd.users[u] = [...cur, ...j.bets.filter((b) => !ids.has(b.id))].sort((a, b) => b.t.localeCompare(a.t)); dd.cur = u; }); } catch { alert('Ese archivo no es un registro de PrimeBet.'); } };
     $('#manual').onsubmit = (e) => { e.preventDefault(); const n = Math.max(1, +$('#mLegs').value || 1);
       LOG.add({ desc: $('#mDesc').value.trim(), odds: +$('#mOdds').value, stake: +$('#mStake').value, casa: $('#mCasa').value, legs: [{ lab: $('#mDesc').value.trim() }], nl: n, value: false }); render(); };
     app.querySelectorAll('[data-lf]').forEach((b) => b.onclick = () => { filter = b.dataset.lf; render(); });
