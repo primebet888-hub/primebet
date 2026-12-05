@@ -1113,7 +1113,8 @@ function viewLadder() {
   const overrides = store.get('ladOdds', {});
   const done = store.get('ladDone', {}); // pasos marcados como ganados
   let opt = 0;
-  const C = () => ({ start: cfg.budget / K, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(cfg.adv || RISK[cfg.risk]) });
+  let fix = null; // ajustes manuales corregidos para que el multiplicador elegido sea posible
+  const C = () => ({ start: cfg.budget / K, target: cfg.target, margin: cfg.margin, sports: cfg.sports, days: cfg.days, ...(fix || cfg.adv || RISK[cfg.risk]) });
   const DAYS = [[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, '1 semana'], [14, '2 semanas']];
   app.innerHTML = `<img class="yk-bg" src="img/yirenkyi.png" alt="" aria-hidden="true"><section class="hero"><div><span class="badge">Paso a paso</span><h1 style="margin-top:12px">🪜 La escalera de <span class="grad">Yirenkyi</span></h1>
     <p>La idea es simple: en cada paso apuestas la cantidad justa para subir al siguiente escalón y guardas el resto. Así vas subiendo, paso a paso, hasta llegar <b>exactamente a tu objetivo</b>. Si fallas un paso, la escalera se acaba, pero conservas lo que tenías guardado.</p></div></section>
@@ -1149,13 +1150,25 @@ function viewLadder() {
   function compute() {
     // Reparto del presupuesto: 1, 2, 3 o 4 escaleras a la vez con selecciones distintas.
     // Probabilidad de que al menos una llegue = 1 − (probabilidad de que fallen todas).
-    K = 1; const base = C(); const split = {};
+    // Multiplicador elegido a mano: si con esas selecciones/probabilidad no hay pasos posibles, se añaden selecciones o se baja la probabilidad mínima (se mantiene el multiplicador)
+    fix = null; K = 1; let fixNote = '';
+    if (cfg.adv && !planLadder({ ...C(), beam: 3 }, overrides).ok.length) {
+      outer: for (const legs of [...new Set([cfg.adv.legs, 3, 4])].filter((x) => x >= cfg.adv.legs))
+        for (const minP of [...new Set([cfg.adv.minP, 0.75, 0.7, 0.65, 0.6])].filter((x) => x <= cfg.adv.minP)) {
+          fix = { ...cfg.adv, legs, minP };
+          if (planLadder({ ...C(), beam: 3 }, overrides).ok.length) break outer;
+          fix = null;
+        }
+      if (fix) fixNote = `<div class="warn" style="margin:14px 0">Para multiplicar ×${String(fix.mult).replace('.', ',')} por paso hacen falta combinadas más largas: hemos puesto <b>${fix.legs} selecciones máx. por paso</b> y <b>probabilidad mínima ${pc(fix.minP)}</b>.</div>`;
+      $('#lLegs').value = (fix || cfg.adv).legs; $('#lMin').value = (fix || cfg.adv).minP;
+    }
+    const base = C(); const split = {};
     for (const k of [1, 2, 3, 4]) {
       const st = cfg.budget / k; if (st < 1 || st * 1.2 > cfg.target) continue;
       const ex = new Set(); let allFail = 1; const each = [];
       const tryPlan = () => { // con el riesgo elegido; si no llega, el plan automático más arriesgado que sí llega
           let best = planLadder({ ...base, start: st, beam: 4 }, overrides, ex); best.cc = base;
-          if (best.failed || !best.ok.length || best.pAll < 0.3) for (const m of [2, 3, 5, 10]) { const cc = { ...base, mult: m, legs: Math.max(base.legs, 3), minP: Math.min(base.minP, 0.6), greedy: true }; const pl = planLadder({ ...cc, start: st, beam: 3 }, overrides, ex); if (pl.ok.length && !pl.failed && (best.failed || !best.ok.length || pl.pAll > best.pAll)) { best = pl; best.cc = cc; } }
+          if (!cfg.adv && (best.failed || !best.ok.length || best.pAll < 0.3)) for (const m of [2, 3, 5, 10]) { const cc = { ...base, mult: m, legs: Math.max(base.legs, 3), minP: Math.min(base.minP, 0.6), greedy: true }; const pl = planLadder({ ...cc, start: st, beam: 3 }, overrides, ex); if (pl.ok.length && !pl.failed && (best.failed || !best.ok.length || pl.pAll > best.pAll)) { best = pl; best.cc = cc; } }
           return best; };
       let cc0 = null;
       for (let i = 0; i < k; i++) { const pl = tryPlan(); if (!i) cc0 = pl.cc; const p = pl.ok.length && !pl.failed ? pl.pAll : 0; each.push(p); allFail *= 1 - p; pl.used.forEach((x) => ex.add(x)); }
@@ -1167,9 +1180,10 @@ function viewLadder() {
     $('#lsplit').innerHTML = [1, 2, 3, 4].map((k) => { const s = split[k]; if (!s) return '';
       return `<button class="chip ${K === k ? 'on' : ''}" data-split="${k}">${k === 1 ? '1 escalera' : k + ' escaleras'} de ${f2(s.st)} € · <b>${pc(s.p, 0)}</b>${k === bestSplit ? ' ⭐' : ''}</button>`; }).join('') || '<span class="muted small">Con este presupuesto no se puede repartir.</span>';
     $('#lsplit').querySelectorAll('[data-split]').forEach((b) => b.onclick = () => { cfg.k = +b.dataset.split === bestSplit ? 'auto' : +b.dataset.split; save(); });
-    let c = C(); let autoNote = '';
+    let c = C(); let autoNote = fixNote;
     const AUTO_NOTE = `<div class="warn" style="margin:14px 0">Con el riesgo elegido la probabilidad de llegar a <b>${cfg.target} €</b> en esos días es muy baja. Abajo tienes <b>el plan más probable que sí llega</b>, con pasos más grandes (combinadas más largas). Si quieres más seguridad, elige más días o un objetivo más bajo.</div>`;
     if (split[K]?.cc?.greedy) { c = { ...split[K].cc, start: cfg.budget / K }; autoNote = AUTO_NOTE; }
+    else if (cfg.adv) { const pm = planLadder(c, overrides); if (pm.failed || !pm.ok.length || pm.pAll < 0.3) autoNote += `<div class="warn" style="margin:14px 0">Has elegido tú los ajustes (×${String(c.mult).replace(".", ",")} por paso): respetamos tu elección, pero con ellos la probabilidad de llegar a <b>${cfg.target} €</b> es baja${pm.failed ? " o no hay partidos suficientes" : ""}. Mira la tabla «Comparar multiplicadores» para ver cuál da más probabilidad.</div>`; }
     else if (planLadder(c, overrides).failed) {
       let auto = null;
       for (const m of [1.5, 2, 3, 5, 10, 20, 50]) {
