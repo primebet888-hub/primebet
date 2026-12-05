@@ -1069,7 +1069,8 @@ function viewBuilder() {
         </div>
         <div class="muted small" style="margin-top:8px">${ev >= 0 ? `✅ Con estas cuotas la apuesta tiene <b>valor positivo</b> (+${pc(ev, 1)}).` : `De cada 10 veces que la hicieras, acertarías unas <b>${(P * 10).toFixed(1)}</b>. Con estas cuotas pierdes de media un ${pc(-ev, 1)} de lo apostado.`}</div>
         ${sameMatch ? '<div class="warn" style="margin-top:10px">⚠️ Hay varias selecciones del <b>mismo partido</b>. En bet365 no se pueden meter en una combinada normal: entra en el partido y usa <b>Crear apuesta</b>, que sí lo permite y te da su propia cuota (suele ser más baja porque las selecciones están relacionadas).</div>' : ''}
-        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn" id="bshare">Copiar enlace para compartir</button><button class="btn-ghost" style="width:auto;margin:0" id="bclear">Vaciar</button></div>
+        <div class="log-save"><select id="bcasa">${CASAS.map((c) => `<option>${c}</option>`).join('')}</select><button class="btn" id="blog" type="button">📒 Guardar en mi registro</button></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn-ghost" style="width:auto;margin:0" id="bshare">Copiar enlace para compartir</button><button class="btn-ghost" style="width:auto;margin:0" id="bclear">Vaciar</button></div>
         <div class="muted small" id="bmsg" style="margin-top:6px"></div>`
       : '<p class="muted">Aún no has añadido nada. Pulsa <b>+</b> en cualquier selección.</p>'}
       ${gone ? `<p class="muted small">${gone} selección(es) ya no están disponibles (el partido empezó) y se han quitado.</p>` : ''}
@@ -1079,6 +1080,11 @@ function viewBuilder() {
     $('#slip').querySelectorAll('[data-ok]').forEach((i) => i.onchange = () => { const s = SLIP.find((x) => x.k === i.dataset.ok); if (s) { s.o = +i.value > 1 ? +i.value : undefined; store.set('slip', SLIP); slip(); } });
     const sk = $('#bstake'); if (sk) sk.onchange = () => { st.stake = Math.max(0.1, +sk.value || 10); store.set('bF', st); slip(); };
     const cl = $('#bclear'); if (cl) cl.onclick = () => { SLIP = []; store.set('slip', SLIP); slip(); results(); paintSlipFab(); };
+    const lg = $('#blog'); if (lg) lg.onclick = () => {
+      if (!LOG.user()) { $('#bmsg').innerHTML = 'Primero crea tu usuario en <a href="#registro">📒 Registro</a>.'; return; }
+      LOG.add({ legs: legs.map((x) => ({ lab: x.p.lab, who: x.p.who, match: x.p.match, p: x.p.p, o: +o(x).toFixed(2), key: x.k })), odds: +O.toFixed(2), stake: st.stake, p: P, value: P * O > 1, casa: $('#bcasa').value });
+      $('#bmsg').innerHTML = `✅ Guardada en el registro de <b>${esc(LOG.user())}</b>. Cuando termine, márcala como ganada o perdida en <a href="#registro">📒 Registro</a>.`;
+    };
     const sh = $('#bshare'); if (sh) sh.onclick = async () => {
       const url = location.href.split('#')[0] + '#crear?b=' + encodeURIComponent(SLIP.map((x) => x.k).join('~'));
       try { await navigator.clipboard.writeText(url); $('#bmsg').textContent = 'Enlace copiado: envíaselo a tus amigos.'; } catch { $('#bmsg').innerHTML = `Copia este enlace: <input type="text" value="${esc(url)}" style="width:100%" readonly>`; }
@@ -1227,6 +1233,92 @@ function viewLadder() {
   compute();
 }
 
+// ================= REGISTRO DE APUESTAS (por usuario, guardado en este navegador) =================
+const LOG = {
+  data: () => store.get('betlog', { cur: null, users: {} }),
+  save: (d) => store.set('betlog', d),
+  user: () => LOG.data().cur,
+  bets: () => { const d = LOG.data(); return d.cur ? d.users[d.cur] || [] : []; },
+  add: (bet) => { const d = LOG.data(); if (!d.cur) return false; (d.users[d.cur] ||= []).unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: new Date().toISOString(), status: 'pend', ...bet }); LOG.save(d); return true; },
+};
+const CASAS = ['bet365', 'Winamax', 'Otra'];
+const betProfit = (b) => (b.status === 'won' ? b.stake * (b.odds - 1) : b.status === 'lost' ? -b.stake : 0);
+const eur = (x) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(2).replace('.', ',')} €`;
+
+function viewLog() {
+  let filter = 'all';
+  const render = () => {
+    const d = LOG.data(); const names = Object.keys(d.users);
+    if (d.cur && !d.users[d.cur]) d.cur = null;
+    const bets = d.cur ? d.users[d.cur] : [];
+    const done = bets.filter((b) => b.status === 'won' || b.status === 'lost');
+    const staked = done.reduce((s, b) => s + b.stake, 0), profit = done.reduce((s, b) => s + betProfit(b), 0);
+    const won = done.filter((b) => b.status === 'won').length;
+    const withP = done.filter((b) => b.p);
+    const expWins = withP.reduce((s, b) => s + b.p, 0), realWins = withP.filter((b) => b.status === 'won').length;
+    const group = (name, f) => { const g = done.filter(f); const st = g.reduce((s, b) => s + b.stake, 0), pr = g.reduce((s, b) => s + betProfit(b), 0); return { name, n: g.length, w: g.filter((b) => b.status === 'won').length, st, pr }; };
+    const groups = [group('Simples', (b) => (b.nl || b.legs?.length || 1) === 1), group('Combinadas', (b) => (b.nl || b.legs?.length || 1) > 1), group('Con valor 💰', (b) => b.value), group('Sin valor', (b) => !b.value),
+      ...CASAS.map((c) => group(c, (b) => b.casa === c))].filter((g) => g.n);
+    // Beneficio acumulado
+    const seq = [...done].sort((a, b) => a.t.localeCompare(b.t)); let acc = 0; const pts = [0, ...seq.map((b) => (acc += betProfit(b)))];
+    const W = 640, Hh = 160, mn = Math.min(0, ...pts), mx = Math.max(0, ...pts), sy = (v) => Hh - 10 - ((v - mn) / (mx - mn || 1)) * (Hh - 20), sx = (i) => 10 + (i / Math.max(1, pts.length - 1)) * (W - 20);
+    const path = pts.map((v, i) => `${i ? 'L' : 'M'}${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join('');
+    const list = bets.filter((b) => filter === 'all' || (filter === 'pend' ? b.status === 'pend' : b.status !== 'pend'));
+    app.innerHTML = `<section class="hero"><div><span class="badge">Tu historial</span><h1 style="margin-top:12px">📒 Registro de apuestas</h1>
+      <p>Apunta cada apuesta y marca si ganó o perdió. Así sabes <b>de verdad</b> cuánto llevas ganado o perdido y qué tipo de apuesta te funciona. Cada usuario ve solo las suyas.</p></div></section>
+      <div class="card log-users">
+        <b>Usuario:</b>
+        ${names.map((n) => `<button class="chip ${n === d.cur ? 'on' : ''}" data-user="${esc(n)}">👤 ${esc(n)}</button>`).join('')}
+        <form id="newUser" class="log-new"><input type="text" id="uName" maxlength="24" placeholder="${names.length ? 'Otro usuario' : 'Escribe tu nombre'}"><button class="btn" type="submit">${names.length ? '+ Añadir' : 'Empezar'}</button></form>
+        ${d.cur ? `<span class="log-tools"><button class="btn-ghost" id="uExp" type="button">⬇️ Exportar</button><label class="btn-ghost">⬆️ Importar<input type="file" id="uImp" accept="application/json" hidden></label><button class="btn-ghost" id="uDel" type="button">Borrar usuario</button></span>` : ''}
+        <div class="muted small" style="flex-basis:100%">Se guarda en este navegador. Para usarlo en otro móvil u ordenador: <b>Exportar</b> aquí e <b>Importar</b> allí.</div>
+      </div>
+      ${!d.cur ? '<div class="empty" style="margin-top:16px">Escribe tu nombre arriba para empezar tu registro.</div>' : `
+      <div class="kpis" style="margin-top:16px">
+        <div class="kpi"><div class="v" style="-webkit-text-fill-color:${profit >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(profit)}</div><div class="l">beneficio (${done.length} terminadas)</div></div>
+        <div class="kpi"><div class="v">${staked ? pc(profit / staked, 1) : '—'}</div><div class="l">rentabilidad sobre lo apostado</div></div>
+        <div class="kpi"><div class="v">${done.length ? pc(won / done.length, 0) : '—'}</div><div class="l">acertadas (${won} de ${done.length})</div></div>
+        <div class="kpi"><div class="v">${withP.length ? `${realWins} / ${expWins.toFixed(1)}` : '—'}</div><div class="l">acertadas / las que esperaba el modelo</div></div>
+      </div>
+      ${done.length >= 2 ? `<div class="card"><div class="muted small" style="margin-bottom:6px">Beneficio acumulado</div><svg viewBox="0 0 ${W} ${Hh}" class="log-chart" preserveAspectRatio="none"><line x1="10" x2="${W - 10}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line2)" stroke-dasharray="4 4"/><path d="${path}" fill="none" stroke="${profit >= 0 ? 'var(--acc)' : 'var(--red)'}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg></div>` : ''}
+      ${groups.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th class="l">Tipo</th><th>Apuestas</th><th>Acertadas</th><th>Apostado</th><th>Beneficio</th><th>Rentabilidad</th></tr></thead><tbody>
+        ${groups.map((g) => `<tr><td class="l">${g.name}</td><td class="num">${g.n}</td><td class="num">${pc(g.w / g.n, 0)}</td><td class="num">${g.st.toFixed(2)} €</td><td class="num" style="color:${g.pr >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(g.pr)}</td><td class="num">${pc(g.pr / g.st, 1)}</td></tr>`).join('')}</tbody></table></div>
+        <p class="muted small">${done.length < 100 ? `Llevas ${done.length} apuestas terminadas: con menos de 100 el resultado es sobre todo suerte. Sigue apuntando.` : 'Con más de 100 apuestas los números ya dicen algo: fíjate en qué tipo te da rentabilidad positiva.'}</p>` : ''}
+      <div class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Apuntar una apuesta a mano</h3>
+        <form id="manual" class="log-form">
+          <div class="fld" style="grid-column:span 2"><label>Qué apostaste</label><input type="text" id="mDesc" placeholder="Ej.: Mbappé 2+ remates y Madrid gana" required></div>
+          <div class="fld"><label>Cuota</label><input type="number" id="mOdds" step="any" min="1.01" required></div>
+          <div class="fld"><label>Importe (€)</label><input type="number" id="mStake" step="any" min="0.1" required></div>
+          <div class="fld"><label>Casa</label><select id="mCasa">${CASAS.map((c) => `<option>${c}</option>`).join('')}</select></div>
+          <div class="fld"><label>Selecciones</label><input type="number" id="mLegs" min="1" max="20" value="1"></div>
+          <button class="btn" type="submit" style="align-self:end">Apuntar</button>
+        </form>
+        <div class="muted small" style="margin-top:6px">Lo más cómodo: en <a href="#crear">Crea tu apuesta</a> monta tu boleto y pulsa <b>📒 Guardar en mi registro</b>.</div></div>
+      <div class="tabs" style="margin-top:16px">${[['all', `Todas (${bets.length})`], ['pend', `Pendientes (${bets.filter((b) => b.status === 'pend').length})`], ['done', 'Terminadas']].map(([k, n]) => `<button class="chip ${filter === k ? 'on' : ''}" data-lf="${k}">${n}</button>`).join('')}</div>
+      <div class="log-list">${list.map((b) => `
+        <div class="log-bet s-${b.status}">
+          <div class="lb-main"><div class="lb-t">${(b.nl || b.legs?.length || 1) > 1 ? `Combinada de ${b.nl || b.legs.length}` : 'Simple'} · <span class="muted">${new Date(b.t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} · ${esc(b.casa || '')}</span>${b.value ? ' · <span class="badge gold">💰 valor</span>' : ''}</div>
+            <div class="lb-legs">${(b.legs?.length ? b.legs : [{ lab: b.desc }]).map((l) => `<div>${l.who && l.who !== 'Partido' ? `<b>${esc(l.who)}</b> — ` : ''}${esc(l.lab || '')}${l.match ? ` <span class="muted small">(${esc(l.match)})</span>` : ''}</div>`).join('')}</div>
+            <div class="muted small">${b.stake.toFixed(2)} € a cuota ${f2(b.odds)}${b.p ? ` · el modelo daba ${pc(b.p, 0)}` : ''} · ${b.status === 'pend' ? `cobrarías ${(b.stake * b.odds).toFixed(2)} €` : `<b style="color:${betProfit(b) >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(betProfit(b))}</b>`}</div></div>
+          <div class="lb-act">${[['won', '✅', 'Ganada'], ['lost', '❌', 'Perdida'], ['void', '↩️', 'Nula / devuelta'], ['pend', '⏳', 'Pendiente']].map(([s, ic, t]) => `<button class="lb-s ${b.status === s ? 'on' : ''}" data-st="${b.id}|${s}" title="${t}">${ic}</button>`).join('')}<button class="lb-s" data-del="${b.id}" title="Borrar">🗑️</button></div>
+        </div>`).join('') || '<div class="empty">Aún no has apuntado nada.</div>'}</div>`}`;
+    const upd = (fn) => { const dd = LOG.data(); fn(dd); LOG.save(dd); render(); };
+    app.querySelectorAll('[data-user]').forEach((b) => b.onclick = () => upd((dd) => { dd.cur = b.dataset.user; }));
+    $('#newUser').onsubmit = (e) => { e.preventDefault(); const n = $('#uName').value.trim(); if (!n) return; upd((dd) => { dd.users[n] ||= []; dd.cur = n; }); };
+    if (!d.cur) return;
+    $('#uDel').onclick = () => { if (confirm(`¿Borrar el usuario "${d.cur}" y todas sus apuestas? No se puede deshacer.`)) upd((dd) => { delete dd.users[dd.cur]; dd.cur = Object.keys(dd.users)[0] || null; }); };
+    $('#uExp').onclick = () => { const blob = new Blob([JSON.stringify({ user: d.cur, bets }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `primebet-registro-${d.cur}.json`; a.click(); URL.revokeObjectURL(a.href); };
+    $('#uImp').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.user || !Array.isArray(j.bets)) throw 0;
+      upd((dd) => { const cur = dd.users[j.user] || []; const ids = new Set(cur.map((b) => b.id)); dd.users[j.user] = [...cur, ...j.bets.filter((b) => !ids.has(b.id))].sort((a, b) => b.t.localeCompare(a.t)); dd.cur = j.user; }); } catch { alert('Ese archivo no es un registro de PrimeBet.'); } };
+    $('#manual').onsubmit = (e) => { e.preventDefault(); const n = Math.max(1, +$('#mLegs').value || 1);
+      LOG.add({ desc: $('#mDesc').value.trim(), odds: +$('#mOdds').value, stake: +$('#mStake').value, casa: $('#mCasa').value, legs: [{ lab: $('#mDesc').value.trim() }], nl: n, value: false }); render(); };
+    app.querySelectorAll('[data-lf]').forEach((b) => b.onclick = () => { filter = b.dataset.lf; render(); });
+    app.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { const [id, s] = b.dataset.st.split('|'); upd((dd) => { const x = dd.users[dd.cur].find((y) => y.id === id); if (x) x.status = s; }); });
+    app.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { if (confirm('¿Borrar esta apuesta?')) upd((dd) => { dd.users[dd.cur] = dd.users[dd.cur].filter((y) => y.id !== b.dataset.del); }); });
+  };
+  render();
+}
+
 // ================= MÉTODO =================
 // ¿Acierta de verdad? Prueba con partidos ya jugados (el modelo solo veía lo anterior a cada día)
 function trackBlock(full) {
@@ -1296,7 +1388,7 @@ $('#b365Btn').onclick = () => { store.set('b365', !B365_ON()); buildIndex(); pai
 paintB365();
 document.querySelector('.nav-dd > button').onclick = (e) => { e.stopPropagation(); e.currentTarget.parentNode.classList.toggle('open'); };
 document.addEventListener('click', () => document.querySelector('.nav-dd')?.classList.remove('open'));
-const routes = { inicio: viewHome, top: viewTop, cuotas: viewOdds, crear: viewBuilder, nfl: viewNFL, proximos: viewNext, probabilidad: viewTiers, futbol: viewFootball, nba: viewNBA, mlb: viewMLB, tenis: viewTennis, escalera: viewLadder, metodo: viewMethod };
+const routes = { inicio: viewHome, top: viewTop, cuotas: viewOdds, crear: viewBuilder, nfl: viewNFL, proximos: viewNext, probabilidad: viewTiers, futbol: viewFootball, nba: viewNBA, mlb: viewMLB, tenis: viewTennis, escalera: viewLadder, registro: viewLog, metodo: viewMethod };
 function route(keepScroll) {
   const r = (location.hash.slice(1).split('?')[0] || 'inicio'); const y = window.scrollY;
   (routes[r] || viewHome)();
