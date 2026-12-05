@@ -385,7 +385,7 @@ function viewHome() {
   </div></section>
   <div class="tiles">
     <a class="tile t-top" href="#top"><span class="ti">🔥</span><b>Apuestas top</b><span>Las fijas del día: alta probabilidad e historial casi perfecto.</span><i>Ver las top →</i></a>
-    <a class="tile t-odd" href="#cuotas"><span class="ti">💎</span><b>Mejores cuotas</b><span>Elige la cuota (1,10, 1,20… 2,00) y mira las que rentan.</span><i>Elegir cuota →</i></a>
+    <a class="tile t-odd" href="#cuotas"><span class="ti">💎</span><b>Mejores cuotas</b><span>Elige la cuota (1,10, 1,20… 2,00) y mira las de más ventaja.</span><i>Elegir cuota →</i></a>
     <a class="tile t-lad" href="#escalera"><span class="ti">🪜</span><b>La escalera de Yirenkyi</b><span>De poco dinero a tu objetivo, paso a paso.</span><i>Montar escalera →</i></a>
     <a class="tile t-bld" href="#crear"><span class="ti">🧾</span><b>Crea tu apuesta</b><span>Busca, filtra y arma tu combinada con su probabilidad.</span><i>Crear apuesta →</i></a>
   </div>
@@ -920,7 +920,7 @@ function viewTop() {
 
 // ================= MEJORES CUOTAS =================
 // Franjas de cuota de bet365: 1,10–1,19 · 1,20–1,29 · … · 1,90–1,99 · 2,00–2,09.
-// Solo entran las que "rentan" y salen mezcladas (de todo un poco), no ordenadas por probabilidad.
+// Solo entran las que tienen alguna ventaja y salen mezcladas (de todo un poco), no ordenadas por probabilidad.
 const ODD_BANDS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
 const bandName = (b) => `${(b / 10).toFixed(2).replace('.', ',')}–${(b / 10 + 0.09).toFixed(2).replace('.', ',')}`;
 // ¿Renta? La cuota pide acertar 1/cuota de las veces. Renta si la casa paga más de lo que dicen los datos,
@@ -954,13 +954,13 @@ function viewOdds() {
     }
     for (const b of ODD_BANDS) byBand[b] = mixPicks(byBand[b], st.seed + b);
     app.innerHTML = `<section class="hero"><div><span class="badge gold">Cuotas de bet365</span><h1 style="margin-top:12px">💎 Mejores cuotas</h1>
-      <p>Elige la cuota y te enseñamos <b>selecciones que rentan</b>, mezcladas de todo un poco: distintos deportes, mercados y partidos. En <b>1,10</b> salen las que pagan entre 1,10 y 1,19, y así con cada franja.</p></div>
+      <p>Elige la cuota y te enseñamos <b>selecciones con ventaja</b> (💰 cuota real que paga de más o 📈 historial por encima de lo que pide la cuota), mezcladas de todo un poco: distintos deportes, mercados y partidos. En <b>1,10</b> salen las que pagan entre 1,10 y 1,19, y así con cada franja.</p></div>
       <button class="btn" id="oshuf">🔀 Mezclar otra vez</button></section>
       ${tabs([['all', 'Resumen'], ...ODD_BANDS.map((b) => [String(b), (b / 10).toFixed(2).replace('.', ',')])], st.b, 'ob')}
       <div class="filters">${['all', ...SPORTS].map((s) => `<button class="chip ${st.sport === s ? 'on' : ''}" data-os="${s}">${s === 'all' ? 'Todo' : SPORT[s].ic + ' ' + SPORT[s].n}</button>`).join('')}
         <span style="width:8px"></span>${[[24, '24 h'], [72, '3 días'], [168, '7 días']].map(([h, n]) => `<button class="chip ${st.hours === h ? 'on' : ''}" data-oh="${h}">${n}</button>`).join('')}</div>
       <div id="obody"></div>
-      <p class="muted small" style="margin-top:14px"><b>Qué es "renta":</b> una cuota de 1,50 pide acertar 2 de cada 3 veces (67 %). Solo enseñamos selecciones en las que la casa paga más de lo que dicen nuestros datos, o que en sus últimos 8–10 partidos se cumplieron claramente más a menudo de lo que pide su cuota. Las cuotas con "≈" son estimaciones: comprueba en bet365 que la cuota sigue en esa franja.</p>`;
+      <p class="muted small" style="margin-top:14px"><b>Ojo, con datos en la mano:</b> una cuota de 1,50 pide acertar 2 de cada 3 veces (67 %). Las 📈 se cumplieron más a menudo de lo que pide su cuota, pero en nuestra prueba con miles de partidos ya jugados el historial <b>por sí solo no ha ganado al margen de la casa</b>. Las 💰 (cuota real que paga más de lo que dicen los datos) son las únicas con posible ventaja: las estamos midiendo con resultados reales en <a href="#metodo">Método</a>. Las cuotas con "≈" son estimaciones: comprueba la de bet365.</p>`;
     const save = () => store.set('oddF', st);
     bindTabs('ob', (v) => { st.b = v; save(); render(); });
     bindTabs('os', (v) => { st.sport = v; save(); render(); });
@@ -969,14 +969,14 @@ function viewOdds() {
     const card = (p) => `<div class="top-card">${pickCard(p)}<div class="why">${p.wt === 'valor' ? '💰' : '📈'} ${p.why}</div></div>`;
     const body = $('#obody');
     if (st.b === 'all') {
-      body.innerHTML = ODD_BANDS.map((b) => `<section class="sec"><div class="sec-h"><div><h2>Cuota ${bandName(b)}</h2><div class="muted small">${byBand[b].length.toLocaleString('es-ES')} selecciones que rentan</div></div>${byBand[b].length > 3 ? `<button class="btn-ghost" style="width:auto;margin:0" data-go="${b}">Ver todas →</button>` : ''}</div>
-        <div class="picks">${byBand[b].slice(0, 3).map(card).join('') || '<div class="empty">Ninguna renta en esta franja ahora mismo.</div>'}</div></section>`).join('');
+      body.innerHTML = ODD_BANDS.map((b) => `<section class="sec"><div class="sec-h"><div><h2>Cuota ${bandName(b)}</h2><div class="muted small">${byBand[b].length.toLocaleString('es-ES')} selecciones con ventaja</div></div>${byBand[b].length > 3 ? `<button class="btn-ghost" style="width:auto;margin:0" data-go="${b}">Ver todas →</button>` : ''}</div>
+        <div class="picks">${byBand[b].slice(0, 3).map(card).join('') || '<div class="empty">Ninguna con ventaja en esta franja ahora mismo.</div>'}</div></section>`).join('');
       body.querySelectorAll('[data-go]').forEach((x) => x.onclick = () => { st.b = x.dataset.go; save(); render(); scrollTo(0, 0); });
       body.querySelectorAll('.picks').forEach(bindPickClicks);
     } else {
       const list = byBand[+st.b] || []; let shown = 30;
       const draw = () => {
-        body.innerHTML = `<h3 class="cat-h">Cuota ${bandName(+st.b)} · ${list.length.toLocaleString('es-ES')} que rentan, mezcladas</h3><div class="picks">${list.slice(0, shown).map(card).join('') || '<div class="empty">Ninguna renta en esta franja con estos filtros.</div>'}</div>${list.length > shown ? '<button class="more" id="omore">Ver más</button>' : ''}`;
+        body.innerHTML = `<h3 class="cat-h">Cuota ${bandName(+st.b)} · ${list.length.toLocaleString('es-ES')} con ventaja, mezcladas</h3><div class="picks">${list.slice(0, shown).map(card).join('') || '<div class="empty">Ninguna con ventaja en esta franja con estos filtros.</div>'}</div>${list.length > shown ? '<button class="more" id="omore">Ver más</button>' : ''}`;
         const m = $('#omore'); if (m) m.onclick = () => { shown += 30; draw(); };
         bindPickClicks(body.querySelector('.picks'));
       };
@@ -1319,20 +1319,33 @@ function viewLog() {
 
 // ================= MÉTODO =================
 // ¿Acierta de verdad? Prueba con partidos ya jugados (el modelo solo veía lo anterior a cada día)
+// Apuestas de valor con cuota real: se apuntan solas antes del partido y se corrigen con el resultado
+function valueBlock() {
+  const V = D.valueTrack; if (!V) return '';
+  const since = V.since ? new Date(V.since).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }) : 'hoy';
+  return `<div class="card track vt"><div class="sec-h" style="margin-bottom:6px"><div><h2>💰 Apuestas de valor: resultados reales</h2><div class="muted small">Cada apuesta en la que la cuota real de la casa paga más de lo que dicen nuestros datos se apunta sola antes del partido y se corrige con el resultado. Desde el ${since}.</div></div></div>
+    ${V.n ? `<div class="kpis" style="margin:8px 0 6px">
+      <div class="kpi"><div class="v">${V.n}</div><div class="l">terminadas (${V.pending} pendientes)</div></div>
+      <div class="kpi"><div class="v">${pc(V.wins / V.n, 0)}</div><div class="l">acertadas · el modelo esperaba ${pc(V.avgP, 0)}</div></div>
+      <div class="kpi"><div class="v">${f2(V.avgOdds)}</div><div class="l">cuota media</div></div>
+      <div class="kpi"><div class="v" style="-webkit-text-fill-color:${V.roi >= 0 ? 'var(--acc)' : 'var(--red)'}">${V.roi >= 0 ? '+' : '−'}${Math.abs(V.roi * 10).toFixed(2).replace('.', ',')} €</div><div class="l">por cada 10 € apostados</div></div></div>
+      <p class="muted small">${V.n < 100 ? `Con ${V.n} apuestas aún es pronto: hasta pasar de 100 el resultado es sobre todo suerte.` : V.roi > 0 ? 'Van en positivo con más de 100 apuestas: buena señal, pero sigue sin estar garantizado.' : 'Con más de 100 apuestas van en negativo: de momento estas apuestas no ganan a la casa.'}</p>`
+      : `<p class="muted small" style="margin:6px 0 0">Aún no ha terminado ninguna (${V.pending} apuntadas esperando resultado). Se irá llenando sola con cada actualización.</p>`}</div>`;
+}
 function trackBlock(full) {
-  const B = D.backtest; if (!B?.overall?.length) return '';
+  const B = D.backtest; if (!B?.overall?.length) return valueBlock();
   const rows = B.overall.filter((b) => b.n);
   const sel = full ? Object.entries(B.byCat || {}).map(([k, t]) => {
     const hi = t.filter((b) => b.n && b.pred >= 0.7); const n = hi.reduce((s, b) => s + b.n, 0); if (n < 80) return null;
     const pred = hi.reduce((s, b) => s + b.pred * b.n, 0) / n, real = hi.reduce((s, b) => s + b.real * b.n, 0) / n;
     return { k: k.replace(/^team · /, 'Partido · ').replace(/^player · /, 'Jugador · '), n, pred, real };
   }).filter(Boolean).sort((x, y) => (y.real - y.pred) - (x.real - x.pred)) : [];
-  return `<div class="card track"><div class="sec-h" style="margin-bottom:8px"><div><h2>✅ ¿Acierta de verdad?</h2><div class="muted small">Prueba con <b>${B.n.toLocaleString('es-ES')}</b> selecciones de fútbol de los últimos ${B.days} días: cada día el modelo solo veía los partidos anteriores, predijo y luego se comparó con lo que pasó.</div></div>${full ? '' : '<a href="#metodo">Ver por mercado →</a>'}</div>
+  return valueBlock() + `<div class="card track"><div class="sec-h" style="margin-bottom:8px"><div><h2>✅ ¿Acierta de verdad?</h2><div class="muted small">Prueba con <b>${B.n.toLocaleString('es-ES')}</b> selecciones de fútbol de los últimos ${B.days} días: cada día el modelo solo veía los partidos anteriores, predijo y luego se comparó con lo que pasó.</div></div>${full ? '' : '<a href="#metodo">Ver por mercado →</a>'}</div>
     <div class="tbl-wrap"><table><thead><tr><th class="l">Decíamos</th><th>Selecciones</th><th>Media prevista</th><th>Acertaron de verdad</th></tr></thead><tbody>
     ${rows.map((b) => `<tr><td class="l">${b.band.replace('-101%', '-100%')}</td><td class="num">${b.n.toLocaleString('es-ES')}</td><td class="num">${pc(b.pred, 1)}</td><td class="num"><b style="color:${Math.abs(b.real - b.pred) <= 0.02 ? 'var(--acc)' : 'var(--gold)'}">${pc(b.real, 1)}</b></td></tr>`).join('')}</tbody></table></div>
     ${full && sel.length ? `<h3 class="cat-h">Por mercado (selecciones de 70 % o más)</h3><div class="tbl-wrap"><table><thead><tr><th class="l">Mercado</th><th>Selecciones</th><th>Prevista</th><th>Real</th></tr></thead><tbody>${sel.map((x) => `<tr><td class="l">${esc(x.k)}</td><td class="num">${x.n.toLocaleString('es-ES')}</td><td class="num">${pc(x.pred, 1)}</td><td class="num"><b style="color:${x.real >= x.pred - 0.02 ? 'var(--acc)' : 'var(--red)'}">${pc(x.real, 1)}</b></td></tr>`).join('')}</tbody></table></div>
       <p class="muted small">Los mercados en rojo se pasaban de optimistas: el modelo ya corrige su porcentaje a la baja con estos datos (se recalcula solo en cada actualización).</p>` : ''}
-    <p class="muted small" style="margin-top:8px">Que una selección sea de 80 % significa que <b>falla 1 de cada 5 veces</b>. Una combinada de tres selecciones de 80 % solo sale el 51 % de las veces. Pocas apuestas no dicen nada: para juzgar hay que mirar cientos.</p></div>`;
+    <p class="muted small" style="margin-top:8px">Que una selección sea de 80 % significa que <b>falla 1 de cada 5 veces</b>. Una combinada de tres selecciones de 80 % solo sale el 51 % de las veces. Pocas apuestas no dicen nada: para juzgar hay que mirar cientos.</p>${full ? '<p class="muted small"><b>Acertar lo que dice no basta para ganar dinero:</b> la casa se queda un margen en cada cuota. En la prueba, ningún filtro con cuotas estimadas (alta probabilidad, buen historial…) ha ganado a ese margen: todos pierden entre un 5 y un 10 % a la larga. Solo las 💰 con cuota real que paga de más pueden tener ventaja, y por eso las medimos aparte.</p>' : ''}</div>`;
 }
 function viewMethod() {
   app.innerHTML = `<section class="hero"><div><h1>Cómo calculamos</h1><p>Transparencia total: qué datos usamos y cómo se convierten en un porcentaje.</p></div></section>

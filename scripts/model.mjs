@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { grade } from './grade.mjs';
 import { ROOT } from './lib.mjs';
 import { clamp, sum, mean, variance, wmean, poisPmf, poisGE, countGE, normCdf, normGE, hitRate, blend, cap, r3, r2, r1 } from './stats.mjs';
 
@@ -702,6 +703,30 @@ for (const p of picks) {
 }
 for (const L of Object.values(out.football)) for (const ev of L.events || []) for (const m of ev.markets || []) {
   const pts = CAL.football?.['team · ' + m.cat]; if (!pts || m.odds) continue; m.p = r3(applyCal(pts, m.p)); m.fair = fair(m.p);
+}
+// ---- Seguimiento real de las apuestas de valor (cuota real de la casa mayor de lo que dicen los datos) ----
+// Se apunta cada una con su última cuota antes de empezar y, cuando el partido termina, se corrige con el resultado.
+{
+  const file = path.join(ROOT, 'data', 'cache', 'valor.json');
+  let T = {}; try { T = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  const nowISO = new Date().toISOString();
+  for (const p of picks) {
+    if (p.sport !== 'football' || p.kind !== 'team' || !p.odds || p.edge == null || p.edge < 0.03 || !p.mk || p.date <= nowISO) continue;
+    const k = p.eid + '|' + p.mk;
+    T[k] = { ...(T[k] || { first: nowISO }), eid: p.eid, mk: p.mk, kind: 'team', lab: p.lab, match: p.match, date: p.date, p: p.p, odds: p.odds, edge: p.edge };
+  }
+  // Corregir las que ya se jugaron
+  const done = new Map(); for (const L of Object.values(raw.football || {})) for (const m of L.matches) done.set(m.id, m);
+  for (const t of Object.values(T)) if (t.y == null && done.has(t.eid)) { const y = grade(t, done.get(t.eid)); t.y = y == null ? 'void' : y; }
+  // Guardar (se olvidan las de hace más de 120 días)
+  const old = new Date(Date.now() - 120 * 864e5).toISOString();
+  for (const [k, t] of Object.entries(T)) if (t.date < old) delete T[k];
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(T));
+  const g = Object.values(T).filter((t) => t.y === 0 || t.y === 1);
+  const profit = g.reduce((s, t) => s + (t.y ? t.odds - 1 : -1), 0);
+  out.valueTrack = { n: g.length, wins: g.filter((t) => t.y).length, roi: g.length ? r3(profit / g.length) : null, pending: Object.values(T).filter((t) => t.y == null).length,
+    since: Object.values(T).map((t) => t.first).sort()[0] || null, avgOdds: g.length ? r2(g.reduce((s, t) => s + t.odds, 0) / g.length) : null, avgP: g.length ? r3(g.reduce((s, t) => s + t.p, 0) / g.length) : null,
+    last: g.sort((x, y) => y.date.localeCompare(x.date)).slice(0, 8).map((t) => ({ lab: t.lab, match: t.match, odds: t.odds, y: t.y, d: t.date.slice(0, 10) })) };
 }
 try { const bt = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'backtest.json'), 'utf8')); out.backtest = { days: bt.days, n: bt.n, overall: bt.overall, byCat: bt.byCat }; } catch {}
 picks.sort((a, b) => b.p - a.p);

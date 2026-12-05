@@ -380,3 +380,4 @@ nav a,.chip,.btn,.more,.add{transition:background .15s,color .15s,border-color .
 .log-save select{flex:none}
 .log-save .btn{flex:1}
 @media (max-width:700px){ .log-form{grid-template-columns:1fr 1fr} .log-form .fld[style]{grid-column:1/-1!important} .log-bet{flex-direction:column} .lb-act{justify-content:flex-start} .log-tools{margin-left:0} }
+.vt{margin-bottom:12px;border-color:rgba(255,201,74,.3)}
