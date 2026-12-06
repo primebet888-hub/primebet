@@ -144,7 +144,11 @@ const B365_RULES = [
   ['tennis', 'team', /^Total juegos/, 'Juegos › Total de juegos'],
 ];
 const B365_CACHE = new Map();
+// Paradas, entradas y faltas de jugador: bet365 solo las ofrece en las 5 grandes ligas
+const TOP5 = new Set(['esp.1', 'eng.1', 'ita.1', 'ger.1', 'fra.1']);
+const TOP5_ONLY = /^(Paradas|Entradas|Faltas)/;
 function b365(p) {
+  if (p.sport === 'football' && p.kind === 'player' && TOP5_ONLY.test(p.cat || '') && !TOP5.has(EVENT_BY_ID[p.eid]?.lc)) return null;
   const id = p.sport + '|' + p.kind + '|' + p.cat + '|' + p.lab;
   if (B365_CACHE.has(id)) return B365_CACHE.get(id);
   const s = `${p.cat || ''} | ${p.lab}`;
@@ -170,7 +174,7 @@ function buildIndex() {
   mlbPlayers = {}; for (const h of D.mlb?.hitters || []) mlbPlayers['mlb' + h.id] = { ...h, kind: 'h' }; for (const p of D.mlb?.pitchers || []) mlbPlayers['mlb' + p.id] = { ...p, kind: 'p' };
   // Todos los eventos en un formato común
   EVENTS = [];
-  for (const L of Object.values(D.football || {})) for (const e of L.events) EVENTS.push({ ...e, sport: 'football', title: `${e.home.name} vs ${e.away.name}` });
+  for (const [lc, L] of Object.entries(D.football || {})) for (const e of L.events) EVENTS.push({ ...e, lc, sport: 'football', title: `${e.home.name} vs ${e.away.name}` });
   for (const e of D.nba?.events || []) EVENTS.push({ ...e, sport: 'nba', title: `${e.away.name} @ ${e.home.name}` });
   for (const e of D.nfl?.events || []) EVENTS.push({ ...e, sport: 'nfl', title: `${e.away.name} @ ${e.home.name}` });
   for (const e of D.mlb?.events || []) EVENTS.push({ ...e, sport: 'mlb', title: `${e.away.name} @ ${e.home.name}` });
@@ -1384,6 +1388,7 @@ function viewMethod() {
       <li><b>NFL</b>: ganador, hándicaps y totales alternativos, puntos por equipo, 1ª parte, 1er cuarto, pérdidas, sacks y ambos 17+; jugadores: yardas, TD, pases completos, intentos e intercepciones del QB, yardas e intentos de carrera, recepciones y yardas de recepción, carrera más larga, yardas carrera+recepción, TD en cualquier momento, placajes, sacks y puntos/field goals del pateador. Los jugadores Out o Doubtful se excluyen; los Questionable bajan un 10 %.</li>
     </ul>
     <h3>Solo apuestas de bet365</h3>
+    <p>Las <b>paradas, entradas y faltas</b> de jugador solo salen en LaLiga, Premier, Serie A, Bundesliga y Ligue 1: en las demás competiciones bet365 no las ofrece.</p>
     <p>Con el botón <b>bet365</b> de la cabecera encendido (viene así por defecto), la web solo enseña mercados que bet365 ofrece, y cada selección dice dónde encontrarla, por ejemplo <i>bet365 › Crear apuesta › Jugador › Tiros a puerta · 1 o más (Más de 0,5)</i>. Se ocultan los que bet365 no tiene: fueras de juego, faltas del equipo, tiros libres y pérdidas en la NBA, sacks y pérdidas del equipo en la NFL, etc. Los mercados de jugador suelen estar en la pestaña <b>Crear apuesta</b> del partido; en ligas y partidos menores puede faltar alguno. La cuota la pone bet365: escribe la real en "Crea tu apuesta" o en la Escalera y se recalcula todo.</p>
     <h3>Apuestas top</h3>
     <p>Una <b>fija</b> exige tres cosas a la vez: probabilidad del modelo ≥ 78 %, haberse cumplido en al menos 9 de cada 10 de sus últimos partidos (con 8 o más partidos de muestra) y una cuota de bet365 de 1,10 o más, para que pague algo. Se elige una por jugador. El apartado de <b>valor</b> muestra cuotas reales que pagan al menos un 4 % más de lo que dicen los datos.</p>
