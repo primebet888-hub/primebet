@@ -621,12 +621,12 @@ function viewNBA() {
 }
 function nbaModal(pid) {
   const p = nbaPlayers[pid]; if (!p) return;
-  const stats = [['Puntos', 4, 'puntos'], ['Rebotes', 5, 'rebotes'], ['Asistencias', 6, 'asistencias'], ['Triples', 7, 'triples'], ['Minutos', 3, null]]; let sel = 0;
+  const stats = [['Puntos', 4, 'puntos'], ['Rebotes', 5, 'rebotes'], ['Asistencias', 6, 'asistencias'], ['Triples', 7, 'triples'], ['Robos', 8, 'robos'], ['Tapones', 9, 'tapones'], ['Minutos', 3, null]]; let sel = 0;
   const render = () => {
     const [, idx, key] = stats[sel];
     const pick = (picksBy[pid] || []).filter((x) => key && x.lab.endsWith(' ' + key)).sort((a, b) => b.line - a.line)[0];
     openModal(`<div style="display:flex;gap:16px;align-items:center;margin-bottom:16px"><img src="https://a.espncdn.com/i/headshots/nba/players/full/${esc(p.id)}.png" style="width:72px;height:54px;object-fit:cover" onerror="this.remove()" alt=""><div><h2>${esc(p.n)}</h2><div class="muted">${esc(p.team)} · ${esc(p.pos)} · ${p.gp} partidos</div></div></div>
-      <div class="kpis">${[['Puntos', p.avg.pts], ['Rebotes', p.avg.reb], ['Asistencias', p.avg.ast], ['Minutos', p.avg.min]].map(([l, v]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l} por partido</div></div>`).join('')}</div>
+      <div class="kpis k6">${[['Puntos', p.avg.pts], ['Rebotes', p.avg.reb], ['Asistencias', p.avg.ast], ['Robos', p.avg.stl], ['Tapones', p.avg.blk], ['Minutos', p.avg.min]].map(([l, v]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l} por partido</div></div>`).join('')}</div>
       <div class="tabs">${stats.map(([n], i) => `<button class="chip ${i === sel ? 'on' : ''}" data-s="${i}">${n}</button>`).join('')}</div>
       ${barsChart(p.log.map((r) => r[idx]), p.log.map((r) => (r[2] ? '' : '@') + r[1]), pick?.line ?? null)}
       ${pick ? `<p class="muted small">Línea discontinua: ${esc(pick.lab)} (${pc(pick.p)}).</p>` : ''}

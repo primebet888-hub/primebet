@@ -39,6 +39,7 @@ nav a.on{color:var(--tx);background:var(--card2)}
 .badge.red{background:rgba(255,93,108,.1);color:var(--red);border-color:rgba(255,93,108,.3)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc)}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:26px}
+.kpis.k6{grid-template-columns:repeat(3,1fr)}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
 .kpi .v{font:700 26px var(--mono);letter-spacing:-.03em}
 .kpi .l{color:var(--tx3);font-size:12.5px;margin-top:2px}
@@ -197,7 +198,7 @@ tr.row-on{background:var(--accbg)}
   nav{display:none;position:absolute;top:64px;left:0;right:0;background:var(--bg2);flex-direction:column;padding:10px;border-bottom:1px solid var(--line)}
   nav.open{display:flex}
   .menu-btn{display:block}
-  .kpis,.lad-sum{grid-template-columns:repeat(2,1fr)}
+  .kpis,.kpis.k6,.lad-sum{grid-template-columns:repeat(2,1fr)}
   .lad-form{grid-template-columns:repeat(2,1fr)}
   .g2,.g3{grid-template-columns:1fr}
   .picks{grid-template-columns:1fr}
