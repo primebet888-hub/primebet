@@ -375,6 +375,10 @@ nav a,.chip,.btn,.more,.add{transition:background .15s,color .15s,border-color .
 .lb-legs{font-size:14px;margin-bottom:4px}
 .lb-act{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 .lb-s{width:34px;height:34px;border-radius:9px;border:1px solid var(--line2);background:var(--bg2);cursor:pointer;font-size:15px;opacity:.55;transition:opacity .15s,border-color .15s}
+.lb-s.lb-c{width:auto;padding:0 10px;font-size:13px;color:inherit;white-space:nowrap}
+.lb-cash{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:14px}
+.lb-cash input{width:90px;padding:8px 10px;border-radius:9px;border:1px solid var(--line2);background:var(--bg2);color:inherit;font:inherit} .lb-cash input.bad{border-color:var(--red)}
+.lb-cash .btn,.lb-cash .btn-ghost{width:auto;margin:0;padding:8px 14px}
 .lb-s:hover{opacity:1} .lb-s.on{opacity:1;border-color:var(--acc);background:var(--accbg)}
 .log-save{display:flex;gap:8px;margin-top:12px}
 .log-save select{flex:none}

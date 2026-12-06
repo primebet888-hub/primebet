@@ -1261,21 +1261,23 @@ const LOG = {
   add: (bet) => { const d = LOG.data(); if (!d.cur) return false; (d.users[d.cur] ||= []).unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: new Date().toISOString(), status: 'pend', ...bet }); LOG.save(d); return true; },
 };
 const CASAS = ['bet365', 'Winamax', 'Otra'];
-const betProfit = (b) => (b.status === 'won' ? b.stake * (b.odds - 1) : b.status === 'lost' ? -b.stake : 0);
+// 'cash' = cerrada antes de terminar: b.cash es lo que pagó la casa al cerrarla
+const betProfit = (b) => (b.status === 'cash' ? b.cash - b.stake : b.status === 'won' ? b.stake * (b.odds - 1) : b.status === 'lost' ? -b.stake : 0);
 const eur = (x) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(2).replace('.', ',')} €`;
 
 function viewLog() {
-  let filter = 'all';
+  let filter = 'all', closing = null; // closing = apuesta que se está cerrando
   const render = () => {
     const d = LOG.data(); const names = LOG_USERS;
     if (d.cur && !d.users[d.cur]) d.cur = null;
     const bets = d.cur ? d.users[d.cur] : [];
-    const done = bets.filter((b) => b.status === 'won' || b.status === 'lost');
+    const done = bets.filter((b) => ['won', 'lost', 'cash'].includes(b.status));
+    const decided = done.filter((b) => b.status !== 'cash'); // las cerradas cuentan en el dinero, pero no como acierto ni fallo
     const staked = done.reduce((s, b) => s + b.stake, 0), profit = done.reduce((s, b) => s + betProfit(b), 0);
     const won = done.filter((b) => b.status === 'won').length;
-    const withP = done.filter((b) => b.p);
+    const withP = decided.filter((b) => b.p);
     const expWins = withP.reduce((s, b) => s + b.p, 0), realWins = withP.filter((b) => b.status === 'won').length;
-    const group = (name, f) => { const g = done.filter(f); const st = g.reduce((s, b) => s + b.stake, 0), pr = g.reduce((s, b) => s + betProfit(b), 0); return { name, n: g.length, w: g.filter((b) => b.status === 'won').length, st, pr }; };
+    const group = (name, f) => { const g = done.filter(f); const st = g.reduce((s, b) => s + b.stake, 0), pr = g.reduce((s, b) => s + betProfit(b), 0); return { name, n: g.length, d: g.filter((b) => b.status !== 'cash').length, w: g.filter((b) => b.status === 'won').length, st, pr }; };
     const groups = [group('Simples', (b) => (b.nl || b.legs?.length || 1) === 1), group('Combinadas', (b) => (b.nl || b.legs?.length || 1) > 1), group('Con valor 💰', (b) => b.value), group('Sin valor', (b) => !b.value),
       ...CASAS.map((c) => group(c, (b) => b.casa === c))].filter((g) => g.n);
     // Beneficio acumulado
@@ -1284,7 +1286,7 @@ function viewLog() {
     const path = pts.map((v, i) => `${i ? 'L' : 'M'}${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join('');
     const list = bets.filter((b) => filter === 'all' || (filter === 'pend' ? b.status === 'pend' : b.status !== 'pend'));
     app.innerHTML = `<section class="hero"><div><span class="badge">Tu historial</span><h1 style="margin-top:12px">📒 Registro de apuestas</h1>
-      <p>Apunta cada apuesta y marca si ganó o perdió. Así sabes <b>de verdad</b> cuánto llevas ganado o perdido y qué tipo de apuesta te funciona. Cada usuario ve solo las suyas.</p></div></section>
+      <p>Apunta cada apuesta y marca si ganó, perdió o la cerraste antes (💶). Así sabes <b>de verdad</b> cuánto llevas ganado o perdido y qué tipo de apuesta te funciona. Cada usuario ve solo las suyas.</p></div></section>
       <div class="card log-users">
         <b>¿Quién eres?</b>
         ${names.map((n) => `<button class="chip ${n === d.cur ? 'on' : ''}" data-user="${esc(n)}">👤 ${esc(n)}</button>`).join('')}
@@ -1295,12 +1297,12 @@ function viewLog() {
       <div class="kpis" style="margin-top:16px">
         <div class="kpi"><div class="v" style="-webkit-text-fill-color:${profit >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(profit)}</div><div class="l">beneficio (${done.length} terminadas)</div></div>
         <div class="kpi"><div class="v">${staked ? pc(profit / staked, 1) : '—'}</div><div class="l">rentabilidad sobre lo apostado</div></div>
-        <div class="kpi"><div class="v">${done.length ? pc(won / done.length, 0) : '—'}</div><div class="l">acertadas (${won} de ${done.length})</div></div>
+        <div class="kpi"><div class="v">${decided.length ? pc(won / decided.length, 0) : '—'}</div><div class="l">acertadas (${won} de ${decided.length})${done.length > decided.length ? ` · ${done.length - decided.length} cerrada${done.length - decided.length > 1 ? 's' : ''} aparte` : ''}</div></div>
         <div class="kpi"><div class="v">${withP.length ? `${realWins} / ${expWins.toFixed(1)}` : '—'}</div><div class="l">acertadas / las que esperaba el modelo</div></div>
       </div>
       ${done.length >= 2 ? `<div class="card"><div class="muted small" style="margin-bottom:6px">Beneficio acumulado</div><svg viewBox="0 0 ${W} ${Hh}" class="log-chart" preserveAspectRatio="none"><line x1="10" x2="${W - 10}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line2)" stroke-dasharray="4 4"/><path d="${path}" fill="none" stroke="${profit >= 0 ? 'var(--acc)' : 'var(--red)'}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg></div>` : ''}
       ${groups.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th class="l">Tipo</th><th>Apuestas</th><th>Acertadas</th><th>Apostado</th><th>Beneficio</th><th>Rentabilidad</th></tr></thead><tbody>
-        ${groups.map((g) => `<tr><td class="l">${g.name}</td><td class="num">${g.n}</td><td class="num">${pc(g.w / g.n, 0)}</td><td class="num">${g.st.toFixed(2)} €</td><td class="num" style="color:${g.pr >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(g.pr)}</td><td class="num">${pc(g.pr / g.st, 1)}</td></tr>`).join('')}</tbody></table></div>
+        ${groups.map((g) => `<tr><td class="l">${g.name}</td><td class="num">${g.n}</td><td class="num">${g.d ? pc(g.w / g.d, 0) : '—'}</td><td class="num">${g.st.toFixed(2)} €</td><td class="num" style="color:${g.pr >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(g.pr)}</td><td class="num">${pc(g.pr / g.st, 1)}</td></tr>`).join('')}</tbody></table></div>
         <p class="muted small">${done.length < 100 ? `Llevas ${done.length} apuestas terminadas: con menos de 100 el resultado es sobre todo suerte. Sigue apuntando.` : 'Con más de 100 apuestas los números ya dicen algo: fíjate en qué tipo te da rentabilidad positiva.'}</p>` : ''}
       <div class="card" style="margin-top:14px"><h3 style="margin-bottom:10px">Apuntar una apuesta a mano</h3>
         <form id="manual" class="log-form">
@@ -1317,8 +1319,9 @@ function viewLog() {
         <div class="log-bet s-${b.status}">
           <div class="lb-main"><div class="lb-t">${(b.nl || b.legs?.length || 1) > 1 ? `Combinada de ${b.nl || b.legs.length}` : 'Simple'} · <span class="muted">${new Date(b.t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} · ${esc(b.casa || '')}</span>${b.value ? ' · <span class="badge gold">💰 valor</span>' : ''}</div>
             <div class="lb-legs">${(b.legs?.length ? b.legs : [{ lab: b.desc }]).map((l) => `<div>${l.who && l.who !== 'Partido' ? `<b>${esc(l.who)}</b> — ` : ''}${esc(l.lab || '')}${l.match ? ` <span class="muted small">(${esc(l.match)})</span>` : ''}</div>`).join('')}</div>
-            <div class="muted small">${b.stake.toFixed(2)} € a cuota ${f2(b.odds)}${b.p ? ` · el modelo daba ${pc(b.p, 0)}` : ''} · ${b.status === 'pend' ? `cobrarías ${(b.stake * b.odds).toFixed(2)} €` : `<b style="color:${betProfit(b) >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(betProfit(b))}</b>`}</div></div>
-          <div class="lb-act">${[['won', '✅', 'Ganada'], ['lost', '❌', 'Perdida'], ['void', '↩️', 'Nula / devuelta'], ['pend', '⏳', 'Pendiente']].map(([s, ic, t]) => `<button class="lb-s ${b.status === s ? 'on' : ''}" data-st="${b.id}|${s}" title="${t}">${ic}</button>`).join('')}<button class="lb-s" data-del="${b.id}" title="Borrar">🗑️</button></div>
+            <div class="muted small">${b.stake.toFixed(2)} € a cuota ${f2(b.odds)}${b.p ? ` · el modelo daba ${pc(b.p, 0)}` : ''} · ${b.status === 'pend' ? `cobrarías ${(b.stake * b.odds).toFixed(2)} €` : `${b.status === 'cash' ? `cerrada en ${b.cash.toFixed(2)} € · ` : ''}<b style="color:${betProfit(b) >= 0 ? 'var(--acc)' : 'var(--red)'}">${eur(betProfit(b))}</b>`}</div>
+            ${closing === b.id ? `<form class="lb-cash" id="cashF"><label for="cashV">¿Cuánto te dieron al cerrarla?</label><input type="text" inputmode="decimal" id="cashV" placeholder="0,80" value="${b.cash != null ? String(b.cash).replace('.', ',') : ''}" autocomplete="off"> € <button class="btn" type="submit">Guardar</button><button class="btn-ghost" type="button" id="cashX">Cancelar</button></form>` : ''}</div>
+          <div class="lb-act">${[['won', '✅', 'Ganada'], ['lost', '❌', 'Perdida'], ['void', '↩️', 'Nula / devuelta'], ['pend', '⏳', 'Pendiente']].map(([s, ic, t]) => `<button class="lb-s ${b.status === s ? 'on' : ''}" data-st="${b.id}|${s}" title="${t}">${ic}</button>`).join('')}<button class="lb-s lb-c ${b.status === 'cash' ? 'on' : ''}" data-cash="${b.id}" title="La cerré antes de que terminara">💶 Cerrada</button><button class="lb-s" data-del="${b.id}" title="Borrar">🗑️</button></div>
         </div>`).join('') || '<div class="empty">Aún no has apuntado nada.</div>'}</div>`}`;
     const upd = (fn) => { const dd = LOG.data(); fn(dd); LOG.save(dd); render(); };
     app.querySelectorAll('[data-user]').forEach((b) => b.onclick = () => upd((dd) => { dd.cur = b.dataset.user; }));
@@ -1329,7 +1332,14 @@ function viewLog() {
     $('#manual').onsubmit = (e) => { e.preventDefault(); const n = Math.max(1, +$('#mLegs').value || 1);
       LOG.add({ desc: $('#mDesc').value.trim(), odds: +$('#mOdds').value, stake: +$('#mStake').value, casa: $('#mCasa').value, legs: [{ lab: $('#mDesc').value.trim() }], nl: n, value: false }); render(); };
     app.querySelectorAll('[data-lf]').forEach((b) => b.onclick = () => { filter = b.dataset.lf; render(); });
-    app.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { const [id, s] = b.dataset.st.split('|'); upd((dd) => { const x = dd.users[dd.cur].find((y) => y.id === id); if (x) x.status = s; }); });
+    app.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { const [id, s] = b.dataset.st.split('|'); upd((dd) => { const x = dd.users[dd.cur].find((y) => y.id === id); if (x) { x.status = s; delete x.cash; } }); });
+    app.querySelectorAll('[data-cash]').forEach((b) => b.onclick = () => { closing = closing === b.dataset.cash ? null : b.dataset.cash; render(); $('#cashV')?.focus(); });
+    if ($('#cashF')) {
+      $('#cashX').onclick = () => { closing = null; render(); };
+      $('#cashF').onsubmit = (e) => { e.preventDefault(); const t = $('#cashV').value.replace('€', '').trim().replace(',', '.'), v = +t;
+        if (!t || !Number.isFinite(v) || v < 0) { $('#cashV').classList.add('bad'); $('#cashV').focus(); return; }
+        const id = closing; closing = null; upd((dd) => { const x = dd.users[dd.cur].find((y) => y.id === id); if (x) { x.status = 'cash'; x.cash = v; } }); };
+    }
     app.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { if (confirm('¿Borrar esta apuesta?')) upd((dd) => { dd.users[dd.cur] = dd.users[dd.cur].filter((y) => y.id !== b.dataset.del); }); });
   };
   render();
